@@ -39,6 +39,8 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var trustedIds = mutableStateListOf<String>()
         private set
+    var pairedIds = mutableStateListOf<String>()
+        private set
     var incoming by mutableStateOf<IncomingRequest?>(null)
         private set
     var receivingLabel by mutableStateOf<String?>(null)
@@ -71,6 +73,9 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
         runCatching {
             gson.fromJson<List<String>>(prefs.getString("trusted", "[]"), trustedType)
         }.getOrNull()?.let { trustedIds.addAll(it) }
+        runCatching {
+            gson.fromJson<List<String>>(prefs.getString("paired", "[]"), trustedType)
+        }.getOrNull()?.let { pairedIds.addAll(it) }
     }
 
     fun start() {
@@ -87,7 +92,10 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
                 }
             },
             isAutoAccept = { id -> trustedIds.contains(id) },
-            onResult = { entry ->
+            onResult = { raw ->
+                val entry = if (raw.direction == "Masuk" && raw.peerId == null) {
+                    raw.copy(peerId = peers.firstOrNull { it.name == raw.peerName }?.id)
+                } else raw
                 viewModelScope.launch(Dispatchers.Main) {
                     receivingLabel = null
                     addHistory(entry)
@@ -204,6 +212,45 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
         else "Terima otomatis dimatikan"
     }
 
+    fun togglePaired(id: String) {
+        val willPair = !pairedIds.contains(id)
+        if (willPair) {
+            pairedIds.add(id)
+            if (!trustedIds.contains(id)) {
+                trustedIds.add(id)
+                prefs.edit().putString("trusted", gson.toJson(trustedIds)).apply()
+            }
+        } else pairedIds.remove(id)
+        prefs.edit().putString("paired", gson.toJson(pairedIds)).apply()
+        snackbar = if (willPair) "Perangkat ditandai • kirim & terima otomatis" else "Tanda perangkat dilepas"
+    }
+
+    fun pairedOnline(): List<Peer> = peers.filter { pairedIds.contains(it.id) }
+
+    fun moveToTrash(id: String) {
+        val idx = history.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        history[idx] = history[idx].copy(trashed = true)
+        saveHistory()
+        snackbar = "Dipindahkan ke tong sampah"
+    }
+
+    fun restoreFromTrash(id: String) {
+        val idx = history.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        history[idx] = history[idx].copy(trashed = false)
+        saveHistory()
+        snackbar = "Berkas dipulihkan"
+    }
+
+    fun purgeFromTrash(id: String) {
+        val idx = history.indexOfFirst { it.id == id && it.trashed }
+        if (idx < 0) return
+        history.removeAt(idx)
+        saveHistory()
+        snackbar = "Catatan dihapus (berkas di Downloads tidak dihapus)"
+    }
+
     fun prepareShare(share: PendingShare) {
         pendingShare = share
     }
@@ -280,7 +327,7 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
                 currentSender = null
                 val label = if (item.kind == "text") item.text?.take(80) ?: "Pesan teks" else item.displayName
                 addHistory(HistoryEntry(
-                    direction = "Keluar", peerName = peer.name, label = label,
+                    direction = "Keluar", peerName = peer.name, peerId = peer.id, label = label,
                     sizeBytes = item.sizeBytes, kind = item.kind,
                     status = if (result.ok) "Terkirim" else result.message
                 ))
@@ -298,10 +345,14 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun saveHistory() {
+        prefs.edit().putString("history", gson.toJson(history.toList())).apply()
+    }
+
     private fun addHistory(entry: HistoryEntry) {
         history.add(0, entry)
         if (history.size > 200) history.removeAt(history.lastIndex)
-        prefs.edit().putString("history", gson.toJson(history.toList())).apply()
+        saveHistory()
     }
 
     private fun resolveUri(ctx: Context, uri: Uri): SendItem {

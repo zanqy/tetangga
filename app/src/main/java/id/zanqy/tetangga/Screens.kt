@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -196,7 +197,9 @@ fun DevicesTab(
             items(vm.peers.toList(), key = { it.id }) { peer ->
                 PeerCard(
                     peer = peer,
+                    paired = vm.pairedIds.contains(peer.id),
                     trusted = vm.trustedIds.contains(peer.id),
+                    onTogglePaired = { vm.togglePaired(peer.id) },
                     onToggleTrusted = { vm.toggleTrusted(peer.id) },
                     onFile = { onPickFilesFor(peer.id) },
                     onText = { onSendTextFor(peer.id) }
@@ -209,20 +212,24 @@ fun DevicesTab(
 @Composable
 private fun PeerCard(
     peer: Peer,
+    paired: Boolean,
     trusted: Boolean,
+    onTogglePaired: () -> Unit,
     onToggleTrusted: () -> Unit,
     onFile: () -> Unit,
     onText: () -> Unit
 ) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = Palette.Surface),
+        colors = CardDefaults.cardColors(
+            containerColor = if (paired) Palette.PrimaryTint else Palette.Surface
+        ),
         shape = RoundedCornerShape(14.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.size(44.dp).clip(CircleShape).background(Palette.PrimaryTint),
+                    Modifier.size(44.dp).clip(CircleShape).background(Palette.Surface),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(peer.name.take(1).uppercase(), fontWeight = FontWeight.Bold,
@@ -230,8 +237,15 @@ private fun PeerCard(
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(peer.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(peer.name, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (paired) {
+                            Spacer(Modifier.width(6.dp))
+                            Text("• Ditandai", fontSize = 11.sp, color = Palette.PrimaryDark,
+                                fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                     Text("${peer.model} · ${peer.ip}", fontSize = 12.sp, color = Palette.Muted,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
@@ -243,7 +257,7 @@ private fun PeerCard(
                     )
                 }
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton(onClick = onFile, modifier = Modifier.weight(1f)) {
                     Text("Kirim file", maxLines = 1)
@@ -252,9 +266,11 @@ private fun PeerCard(
                     Text("Kirim teks", maxLines = 1)
                 }
             }
-            if (trusted) {
-                Spacer(Modifier.height(6.dp))
-                Text("Terima otomatis untuk perangkat ini", fontSize = 11.sp, color = Palette.Success)
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = paired, onCheckedChange = { onTogglePaired() }, modifier = Modifier.size(36.dp))
+                Text("Tandai perangkat ini (kirim langsung & selalu terima)",
+                    fontSize = 12.sp, color = Palette.Muted)
             }
         }
     }

@@ -5,10 +5,10 @@ Bagikan file, foto, dan teks antar perangkat Android yang terhubung ke **Wi-Fi y
 ## Cara pakai
 1. Pasang Tetangga di minimal dua perangkat pada Wi-Fi yang sama.
 2. Buka aplikasi di kedua perangkat — daftar perangkat muncul otomatis dalam ~2 detik.
-3. **Mode Kilat (opsional):** tekan **Aktifkan** di kartu Mode Kilat. Aplikasi membuat grup Wi-Fi Direct (5 GHz bila hardware mendukung, otherwise 2,4 GHz) atau hotspot lokal; bagikan SSID+sandi yang tampil ke perangkat lain agar terhubung langsung, lalu kirim file seperti biasa. Tekan **Matikan** setelah selesai untuk kembali ke Wi-Fi rumah. Mode Kilat memakai `WifiLock` + `WakeLock` selama sesi.
-4. Di kartu perangkat: **Kirim file** atau **Kirim teks**. Bisa juga dari aplikasi lain lewat menu **Bagikan → Tetangga**.
-5. Penerima menekan **Terima** (atau **Tolak**). File masuk ke folder `Downloads`.
-6. Bintang di kartu perangkat = terima otomatis untuk perangkat itu (default mati).
+3. **Tandai perangkat** (centang di kartu perangkat): kirim berikutnya langsung ke perangkat itu tanpa memilih ulang, dan terima kiriman darinya otomatis. Bintang = atur "selalu terima" terpisah.
+4. **Mode Kilat (opsional):** tekan **Aktifkan** di kartu Mode Kilat. Aplikasi membuat grup Wi-Fi Direct (5 GHz bila hardware mendukung, otherwise 2,4 GHz) atau hotspot lokal; bagikan SSID+sandi yang tampil ke perangkat lain agar terhubung langsung, lalu kirim file seperti biasa. Tekan **Matikan** setelah selesai untuk kembali ke Wi-Fi rumah. Mode Kilat memakai `WifiLock` + `WakeLock` selama sesi.
+5. **Kirim file/teks:** tombol **Kirim** (langsung ke perangkat ditandai), **Kirim file**, **Kirim teks**, atau tahan lama file di aplikasi lain → **Bagikan → Tetangga**.
+6. **Ruangan**: percakapan teks per perangkat; **Berkas**: pratinjau gambar/teks & berkas diterima, hapus ke **Tong sampah** (bisa dipulihkan; hapus permanen butuh centang validator). Berkas fisik di Downloads sengaja tidak dihapus.
 
 ## Yang dikerjakan
 - Discovery otomatis via UDP broadcast + multicast (port 45876), `MulticastLock` dijaga saat aplikasi aktif.

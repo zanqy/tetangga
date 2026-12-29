@@ -24,13 +24,15 @@ data class HistoryEntry(
     val id: String = UUID.randomUUID().toString(),
     val direction: String,   // "Keluar" | "Masuk"
     val peerName: String,
+    val peerId: String? = null,
     val label: String,
     val sizeBytes: Long = 0L,
     val kind: String,        // "file" | "text"
     val status: String,      // "Terkirim" | "Diterima" | "Ditolak" | "Gagal"
     val timeMs: Long = System.currentTimeMillis(),
     val uri: String? = null,
-    val text: String? = null
+    val text: String? = null,
+    val trashed: Boolean = false
 )
 
 data class IncomingRequest(

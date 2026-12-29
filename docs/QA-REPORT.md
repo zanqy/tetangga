@@ -23,6 +23,18 @@
 2. **Penolakan kiriman memutuskan koneksi (TCP RST) sehingga pengirim tidak menerima 403** — body belum dikuras sebelum socket ditutup. Diperbaiki: `drain(input, size)` sebelum `sendResponse(403/408)`. Terbukti dengan `HTTP 403 Ditolak penerima`.
 3. **Logcat bersih** — tidak ada `FATAL EXCEPTION` di PID aplikasi sepanjang alur di atas.
 
+## Catatan v1.2 (Ruangan, Berkas, Tandai perangkat, Tong sampah)
+Unit test: **vivo 1808** (`4L6SBMJBY9IJBIJN`, Android 8.1, `192.168.1.3`) ↔ **EVERCOSS GM01** (`358507050841537`, Android 11, `192.168.1.4`), keduanya via USB adb.
+- Pairing/auto-target: tandai perangkat di kedua sisi → FAB "Kirim" dan `ACTION_SEND` langsung ke perangkat ditandai tanpa chooser; "selalu terima" otomatis aktif (tanpa dialog persetujuan).
+- Ruangan teks dua arah: `HaloVivoDariGM01` (GM01→vivo) & `BalasanDariVivo` (vivo→GM01) tampil di tab Ruangan masing-masing.
+- Berkas & pratinjau: `sheet1.jpg` (88,8 KB) vivo→GM01 tampil dengan thumbnail + dialog pratinjau di tab Berkas.
+- Tong sampah + validator: Hapus → konfirmasi → Sampah (1) → Pulihkan berhasil; Hapus permanen menonaktifkan tombol sampai checkbox "Saya sudah yakin…" dicentang; berkas fisik `/sdcard/Download/sheet1.jpg` tetap ada (aturan no-delete GM01 dipatuhi).
+- **Kecepatan terukur (file 8.388.608 B, SHA-256 `652e4a1a…` cocok dua arah):**
+  - vivo → GM01: **7,72 s = 1,03 MB/s (~8,2 Mbit/s)**
+  - GM01 → vivo: **6,53 s = 1,22 MB/s (~9,8 Mbit/s)**
+  - (baseline laptop → GM01 0,31–0,57 MB/s; GM01 → laptop 1,27 MB/s)
+- Catatan: DocumentsUI vivo berfungsi normal (berbeda dari GM01); `ACTION_SEND` dengan URI `com.android.externalstorage.documents` dari `am start` tanpa grant Share Sheet ditolak Android 8.1 (`Permission Denial`), jadi uji kirim file vivo memakai picker aplikasi sendiri.
+
 ## Catatan v1.1 (Mode Kilat & optimasi)
 - Mode Kilat aktif & terverifikasi di GM01: `Wi-Fi Direct · 2,4 GHz`, SSID `DIRECT-Tt`, sandi `tetangga12345678`, antarmuka `p2p0` `192.168.135.157`, status `P2P_CONNECTION_CHANGED CONNECTED`; fallback `LocalOnlyHotspot` menghasilkan `AndroidShare_*` di `ap0`. Matikan Mode Kilat → `p2p0`/`ap0` down, kembali ke `wlan0`.
 - Perbaikan: `WAKE_LOCK` & `CHANGE_WIFI_STATE` ditambahkan (crash `SecurityException` saat first run Mode Kilat ditemukan & diperbaiki), `ServerSocket` + `Socket` buffer 1 MB, `TCP_NODELAY`, baca 600 dtk, `onResult` di catch agar banner tidak nyangkut, `IS_PENDING=0` saat gagal agar tidak ada berkas `.pending` tak terlihat.

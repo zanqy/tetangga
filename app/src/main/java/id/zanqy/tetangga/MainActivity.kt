@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Refresh
@@ -169,9 +170,16 @@ fun TetanggaApp(vm: TetanggaViewModel) {
     }
 
     LaunchedEffect(vm.pendingShare) {
-        if (vm.pendingShare != null) {
-            selectedPeers.clear()
-            showChooser = true
+        val share = vm.pendingShare
+        if (share != null) {
+            val paired = vm.pairedOnline()
+            if (paired.size == 1) {
+                // Tandai perangkat -> langsung kirim tanpa memilih ulang
+                vm.sendFromShare(listOf(paired.first().id)) { }
+            } else {
+                selectedPeers.clear()
+                showChooser = true
+            }
         }
     }
 
@@ -208,8 +216,15 @@ fun TetanggaApp(vm: TetanggaViewModel) {
             if (tab == 0 && vm.transfer == null) {
                 ExtendedFloatingActionButton(
                     onClick = {
-                        selectedPeers.clear()
-                        showChooser = true
+                        val paired = vm.pairedOnline()
+                        if (paired.size == 1) {
+                            selectedPeers.clear()
+                            selectedPeers.add(paired.first().id)
+                            pickFiles.launch(arrayOf("*/*"))
+                        } else {
+                            selectedPeers.clear()
+                            showChooser = true
+                        }
                     },
                     containerColor = Palette.Primary,
                     contentColor = androidx.compose.ui.graphics.Color.White,
@@ -222,15 +237,16 @@ fun TetanggaApp(vm: TetanggaViewModel) {
             NavigationBar(containerColor = Palette.Surface) {
                 val items = listOf(
                     Triple(0, "Perangkat", Icons.Filled.Home),
-                    Triple(1, "Riwayat", Icons.Filled.List),
-                    Triple(2, "Pengaturan", Icons.Filled.Settings)
+                    Triple(1, "Ruangan", Icons.Filled.Email),
+                    Triple(2, "Berkas", Icons.Filled.List),
+                    Triple(3, "Pengaturan", Icons.Filled.Settings)
                 )
                 for ((id, label, icon) in items) {
                     NavigationBarItem(
                         selected = tab == id,
                         onClick = { tab = id },
                         icon = { Icon(icon, contentDescription = label) },
-                        label = { Text(label) }
+                        label = { Text(label, maxLines = 1) }
                     )
                 }
             }
@@ -254,8 +270,9 @@ fun TetanggaApp(vm: TetanggaViewModel) {
                     onStartFlash = { vm.startFlash() },
                     onStopFlash = { vm.stopFlash() }
                 )
-                1 -> HistoryTab(vm = vm, context = context, onGoDevices = { tab = 0 })
-                2 -> SettingsTab(vm = vm, nameDraft = nameDraft, onNameDraft = { nameDraft = it })
+                1 -> RoomTab(vm = vm)
+                2 -> FilesTab(vm = vm, context = context, onGoDevices = { tab = 0 })
+                3 -> SettingsTab(vm = vm, nameDraft = nameDraft, onNameDraft = { nameDraft = it })
             }
         }
     }
