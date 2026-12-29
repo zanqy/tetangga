@@ -45,6 +45,10 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var transfer by mutableStateOf<TransferState?>(null)
         private set
+    var flashState by mutableStateOf(FlashState())
+        private set
+    var flash: FlashModeManager? = null
+        private set
     var snackbar by mutableStateOf<String?>(null)
         private set
     var pendingShare by mutableStateOf<PendingShare?>(null)
@@ -71,6 +75,7 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
 
     fun start() {
         if (server != null) return
+        flash = FlashModeManager(getApplication())
         refreshWifi()
         server = LanServer(
             context = getApplication(),
@@ -136,6 +141,35 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
         if (accept) receivingLabel = "Menerima ${current.fileName}…"
         decision?.invoke(accept)
         showNextIncoming()
+    }
+
+    fun startFlash() {
+        val mgr = flash ?: return
+        viewModelScope.launch(Dispatchers.Main) {
+            flashState = FlashState(message = "Menyalakan Mode Kilat…")
+            mgr.start { st ->
+                viewModelScope.launch(Dispatchers.Main) {
+                    flashState = st
+                    refreshWifi()
+                    discovery?.useInterface(if (st.active) getLocalIpv4() else null)
+                    discovery?.announceNow()
+                    snackbar = st.message ?: if (st.active) "Mode Kilat aktif (${st.band ?: "Wi-Fi langsung"})" else null
+                }
+            }
+        }
+    }
+
+    fun stopFlash() {
+        val mgr = flash ?: return
+        viewModelScope.launch(Dispatchers.Main) {
+            mgr.stop { st ->
+                flashState = st
+                refreshWifi()
+                discovery?.useInterface(null)
+                discovery?.announceNow()
+                snackbar = "Mode Kilat dimatikan"
+            }
+        }
     }
 
     fun dismissSnackbar() { snackbar = null }
@@ -219,6 +253,8 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
 
     private suspend fun performSend(items: List<SendItem>, peerIds: List<String>) {
         val ctx = getApplication<Application>()
+        flash?.acquirePerfLocks()
+        try {
         val targets = peers.filter { peerIds.contains(it.id) }
         if (targets.isEmpty()) {
             withContext(Dispatchers.Main) { snackbar = "Perangkat tujuan sudah tidak terhubung" }
@@ -256,6 +292,9 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
             snackbar = if (okCount == total) "Berhasil mengirim ke $okCount penerima"
             else if (okCount > 0) "$okCount berhasil, sebagian gagal — $lastError"
             else "Gagal mengirim — $lastError"
+        }
+        } finally {
+            if (!flashState.active) flash?.releasePerfLocks()
         }
     }
 
@@ -306,6 +345,7 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         currentSender?.cancel()
+        runCatching { flash?.stop({ }) }
         server?.stop()
         discovery?.stop()
         super.onCleared()

@@ -14,6 +14,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
@@ -68,7 +69,11 @@ class LanServer(
     private val isAutoAccept: (String) -> Boolean,
     private val onResult: (HistoryEntry) -> Unit
 ) {
-    private val serverSocket = ServerSocket(0, 50, InetAddress.getByName("0.0.0.0"))
+    private val serverSocket = ServerSocket().apply {
+        reuseAddress = true
+        receiveBufferSize = 1 shl 20
+        bind(InetSocketAddress("0.0.0.0", 0), 50)
+    }
     private val pool = Executors.newCachedThreadPool()
     @Volatile private var running = false
     val port: Int = serverSocket.localPort
@@ -96,8 +101,15 @@ class LanServer(
     }
 
     private fun handle(sock: Socket) {
+        var ctxFrom = "Perangkat"
+        var ctxName = "berkas"
+        var ctxKind = "file"
+        var ctxSize = -1L
         try {
-            sock.soTimeout = 180_000
+            sock.soTimeout = 600_000
+            runCatching { sock.receiveBufferSize = 1 shl 20 }
+            runCatching { sock.sendBufferSize = 1 shl 20 }
+            runCatching { sock.tcpNoDelay = true }
             val input = sock.getInputStream()
             val output = sock.getOutputStream()
             val headers = readHeaders(input)
@@ -111,6 +123,7 @@ class LanServer(
             val fileName = decode(headers["x-tetangga-file-name"] ?: "berkas")
             val mime = decode(headers["x-tetangga-mime"] ?: "application/octet-stream")
             val size = headers["x-tetangga-file-size"]?.toLongOrNull() ?: -1L
+            ctxFrom = fromName; ctxName = fileName; ctxKind = kind; ctxSize = size
             val fromIp = sock.inetAddress?.hostAddress ?: ""
             if (fromId.isEmpty() || (kind != "file" && kind != "text") || size < 0) {
                 sendResponse(output, 400, "Header tidak lengkap")
@@ -198,6 +211,12 @@ class LanServer(
         } catch (e: Exception) {
             Log.w(TAG, "handle: ${e.message}")
             runCatching { sendResponse(sock.getOutputStream(), 500, "Transfer gagal") }
+            if (ctxSize >= 0) {
+                onResult(HistoryEntry(
+                    direction = "Masuk", peerName = ctxFrom, label = ctxName,
+                    sizeBytes = ctxSize, kind = ctxKind, status = "Gagal"
+                ))
+            }
         } finally {
             runCatching { sock.close() }
         }
@@ -228,8 +247,8 @@ class LanSender {
         return try {
             conn.requestMethod = "POST"
             conn.doOutput = true
-            conn.connectTimeout = 6000
-            conn.readTimeout = 180_000
+            conn.connectTimeout = 8000
+            conn.readTimeout = 600_000
             conn.setRequestProperty("X-Tetangga-Id", selfId)
             conn.setRequestProperty("X-Tetangga-Name", enc(selfName))
             conn.setRequestProperty("X-Tetangga-Kind", item.kind)
@@ -247,7 +266,7 @@ class LanSender {
             }
             input.use { src ->
                 conn.outputStream.use { dst ->
-                    val buf = ByteArray(32768)
+                    val buf = ByteArray(131072)
                     var written = 0L
                     var lastReport = 0L
                     while (!cancelled) {
@@ -349,13 +368,27 @@ private fun saveToDownloads(
         val uri = context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: return null
         try {
-            val out = context.contentResolver.openOutputStream(uri) ?: return null
+            val out = context.contentResolver.openOutputStream(uri) ?: run {
+                runCatching {
+                    context.contentResolver.update(uri, ContentValues().apply {
+                        put(MediaStore.Downloads.IS_PENDING, 0)
+                    }, null, null)
+                }
+                return null
+            }
             out.use { write(it) }
             val done = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
             context.contentResolver.update(uri, done, null, null)
             uri
         } catch (e: Exception) {
             Log.e(TAG, "simpan MediaStore gagal: ${e.message}")
+            // Jangan biarkan berkas .pending tak terlihat; publikasikan hasil sebagian
+            // (aturan perangkat: tidak pernah menghapus berkas).
+            runCatching {
+                context.contentResolver.update(uri, ContentValues().apply {
+                    put(MediaStore.Downloads.IS_PENDING, 0)
+                }, null, null)
+            }
             null
         }
     } else {

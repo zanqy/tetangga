@@ -23,6 +23,19 @@ const val PEER_TIMEOUT_MS = 7000L
 
 fun getLocalIpv4(): InetAddress? {
     try {
+        // Mode Kilat: antarmuka P2P / hotspot lebih diprioritaskan
+        val ifaces0 = NetworkInterface.getNetworkInterfaces()
+        while (ifaces0.hasMoreElements()) {
+            val iface = ifaces0.nextElement()
+            if (!iface.isUp || iface.isLoopback) continue
+            val name = iface.name
+            if (!name.startsWith("p2p") && !name.startsWith("ap") && !name.contains("softap")) continue
+            val addrs = iface.inetAddresses
+            while (addrs.hasMoreElements()) {
+                val addr = addrs.nextElement()
+                if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) return addr
+            }
+        }
         val ifaces = NetworkInterface.getNetworkInterfaces()
         while (ifaces.hasMoreElements()) {
             val iface = ifaces.nextElement()
@@ -116,6 +129,18 @@ class LanDiscovery(
         Thread({ receiveLoop() }, "tetangga-rx").start()
         Thread({ announceLoop() }, "tetangga-tx").start()
         Thread({ pruneLoop() }, "tetangga-prune").start()
+        announceNow()
+    }
+
+    fun useInterface(addr: InetAddress?) {
+        runCatching { tx?.close() }
+        tx = try {
+            if (addr != null) DatagramSocket(InetSocketAddress(addr, 0)).apply { broadcast = true }
+            else DatagramSocket().apply { broadcast = true }
+        } catch (e: Exception) {
+            Log.w(TAG_DISC, "useInterface: ${e.message}")
+            DatagramSocket().apply { broadcast = true }
+        }
         announceNow()
     }
 

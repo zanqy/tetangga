@@ -23,6 +23,11 @@
 2. **Penolakan kiriman memutuskan koneksi (TCP RST) sehingga pengirim tidak menerima 403** — body belum dikuras sebelum socket ditutup. Diperbaiki: `drain(input, size)` sebelum `sendResponse(403/408)`. Terbukti dengan `HTTP 403 Ditolak penerima`.
 3. **Logcat bersih** — tidak ada `FATAL EXCEPTION` di PID aplikasi sepanjang alur di atas.
 
+## Catatan v1.1 (Mode Kilat & optimasi)
+- Mode Kilat aktif & terverifikasi di GM01: `Wi-Fi Direct · 2,4 GHz`, SSID `DIRECT-Tt`, sandi `tetangga12345678`, antarmuka `p2p0` `192.168.135.157`, status `P2P_CONNECTION_CHANGED CONNECTED`; fallback `LocalOnlyHotspot` menghasilkan `AndroidShare_*` di `ap0`. Matikan Mode Kilat → `p2p0`/`ap0` down, kembali ke `wlan0`.
+- Perbaikan: `WAKE_LOCK` & `CHANGE_WIFI_STATE` ditambahkan (crash `SecurityException` saat first run Mode Kilat ditemukan & diperbaiki), `ServerSocket` + `Socket` buffer 1 MB, `TCP_NODELAY`, baca 600 dtk, `onResult` di catch agar banner tidak nyangkut, `IS_PENDING=0` saat gagal agar tidak ada berkas `.pending` tak terlihat.
+- **Belum terverifikasi**: benchmark throughput langsung di atas P2P/Lohs (client laptop tidak bisa bergabung ke GO `DIRECT-Tt` karena SSID P2P tersembunyi dari scan STA biasa; `LocalOnlyHotspot` GM01 mengisolasi client dari IP owner → ping gagal). HP vivo tidak terdeteksi di adb/mDNS/ARP saat pengujian. Uji HP↔HP (Infinix X6833B ↔ GM01) menyusul saat perangkat bisa disambungkan.
+
 ## Known gaps (jujur)
 - **Pemilih file sistem di GM01 (DocumentsUI `PickActivity`) tidak merespons ketukan pada item** pada build Android 11 ini: baris tidak clickable, tidak ada highlight/selection, dan `preview_icon` tidak membuka apa pun. Ini bug DocumentsUI perangkat, bukan launcher intent aplikasi (`GetMultipleContents` dan `OpenMultipleDocuments` keduanya menghasilkan tampilan yang sama). Kirim file lewat **Share Sheet dari aplikasi lain** (terbukti PASS) tetap berjalan. Di perangkat dengan DocumentsUI normal, tombol "Kirim file" memakai `OpenMultipleDocuments` standar.
 - APK debug terpasang di GM01 (debug keystore); APK **release** memakai keystore berbeda sehingga update di GM01 memerlukan uninstall — tidak dilakukan karena aturan no-delete GM01.

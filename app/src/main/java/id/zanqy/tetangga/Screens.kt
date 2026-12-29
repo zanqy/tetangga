@@ -58,7 +58,9 @@ import java.util.Locale
 fun DevicesTab(
     vm: TetanggaViewModel,
     onPickFilesFor: (String) -> Unit,
-    onSendTextFor: (String) -> Unit
+    onSendTextFor: (String) -> Unit,
+    onStartFlash: () -> Unit,
+    onStopFlash: () -> Unit
 ) {
     val context = LocalContext.current
     LazyColumn(
@@ -108,6 +110,54 @@ fun DevicesTab(
                         IconButton(onClick = { vm.refresh() }) {
                             Icon(Icons.Filled.Refresh, contentDescription = "Segarkan", tint = Palette.Primary)
                         }
+                    }
+                }
+            }
+        }
+
+        item {
+            val f = vm.flashState
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = if (f.active) Palette.SuccessTint else Palette.Surface
+                )
+            ) {
+                Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Mode Kilat", fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                                color = if (f.active) Palette.Success else Palette.OnSurface)
+                            Text(
+                                if (f.active) "${f.mode ?: "Hotspot"} · ${f.band ?: "Wi-Fi"}"
+                                else "Hotspot / Wi-Fi Direct langsung (5 GHz bila didukung)",
+                                fontSize = 12.sp, color = Palette.Muted
+                            )
+                        }
+                        FilledTonalButton(
+                            onClick = if (f.active) onStopFlash else onStartFlash,
+                            enabled = f.message != "Menyalakan Mode Kilat…"
+                        ) {
+                            Text(if (f.active) "Matikan" else "Aktifkan", maxLines = 1)
+                        }
+                    }
+                    if (f.active) {
+                        Spacer(Modifier.height(8.dp))
+                        HorizontalDivider(color = Palette.Divider)
+                        Spacer(Modifier.height(8.dp))
+                        val info = "SSID: ${f.ssid ?: "-"}\nSandi: ${f.password ?: "(tanpa sandi)"}"
+                        Text(info, fontSize = 13.sp, color = Palette.OnSurface)
+                        Spacer(Modifier.height(4.dp))
+                        Text("Sambungkan perangkat lain ke Wi-Fi ini, lalu kirim file seperti biasa. IP: ${f.ownerIp ?: "-"}",
+                            fontSize = 12.sp, color = Palette.Muted)
+                        Spacer(Modifier.height(6.dp))
+                        TextButton(onClick = {
+                            val cm = context.getSystemService(android.content.ClipboardManager::class.java)
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Tetangga Mode Kilat", info))
+                            android.widget.Toast.makeText(context, "Info hotspot disalin", android.widget.Toast.LENGTH_SHORT).show()
+                        }) { Text("Salin info hotspot", fontSize = 12.sp) }
+                    } else if (f.message != null && f.message != "Menyalakan Mode Kilat…") {
+                        Spacer(Modifier.height(6.dp))
+                        Text(f.message, fontSize = 12.sp, color = Palette.Error)
                     }
                 }
             }

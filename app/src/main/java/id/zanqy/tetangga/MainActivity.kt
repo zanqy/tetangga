@@ -159,6 +159,12 @@ fun TetanggaApp(vm: TetanggaViewModel) {
         if (Build.VERSION.SDK_INT <= 28 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
         ) needed.add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        if (Build.VERSION.SDK_INT <= 32 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED
+        ) needed.add(Manifest.permission.ACCESS_FINE_LOCATION)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED
+        ) needed.add(Manifest.permission.NEARBY_WIFI_DEVICES)
         if (needed.isNotEmpty()) permissions.launch(needed.toTypedArray())
     }
 
@@ -244,7 +250,9 @@ fun TetanggaApp(vm: TetanggaViewModel) {
                         selectedPeers.add(peerId)
                         textDraft = ""
                         showTextDialog = true
-                    }
+                    },
+                    onStartFlash = { vm.startFlash() },
+                    onStopFlash = { vm.stopFlash() }
                 )
                 1 -> HistoryTab(vm = vm, context = context, onGoDevices = { tab = 0 })
                 2 -> SettingsTab(vm = vm, nameDraft = nameDraft, onNameDraft = { nameDraft = it })
