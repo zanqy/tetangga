@@ -53,6 +53,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -79,9 +83,7 @@ private fun loadBitmap(ctx: android.content.Context, uriString: String?, maxPx: 
 
 @Composable
 fun RoomTab(vm: TetanggaViewModel) {
-    val texts = remember(vm.history.toList()) {
-        vm.history.filter { it.kind == "text" && !it.trashed && (it.status == "Terkirim" || it.status == "Diterima") }
-    }
+    val texts = vm.history.filter { it.kind == "text" && !it.trashed && (it.status == "Terkirim" || it.status == "Diterima") }
     val rooms: List<Pair<String, List<HistoryEntry>>> = remember(texts) {
         val grouped: Map<String, List<HistoryEntry>> = texts.groupBy { it.peerId ?: it.peerName }
         grouped.map { (key, list) -> key to list.sortedBy { it.timeMs } }
@@ -213,12 +215,8 @@ fun FilesTab(vm: TetanggaViewModel, context: android.content.Context, onGoDevice
     var confirmPurge by remember { mutableStateOf<HistoryEntry?>(null) }
     var acknowledged by remember { mutableStateOf(false) }
 
-    val received = remember(vm.history.toList()) {
-        vm.history.filter { it.direction == "Masuk" && it.status == "Diterima" && it.kind == "file" && !it.trashed }
-    }
-    val trashed = remember(vm.history.toList()) {
-        vm.history.filter { it.trashed }
-    }
+    val received = vm.history.filter { it.direction == "Masuk" && it.status == "Diterima" && it.kind == "file" && !it.trashed }
+    val trashed = vm.history.filter { it.trashed }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -337,21 +335,50 @@ fun FilesTab(vm: TetanggaViewModel, context: android.content.Context, onGoDevice
 
 @Composable
 private fun PreviewDialog(entry: HistoryEntry, context: android.content.Context, onDismiss: () -> Unit) {
-    val fullImage = remember(entry.uri) {
-        if (entry.label.lowercase().contains(Regex("\\.(jpg|jpeg|png|webp|gif|bmp)$")))
-            loadBitmap(context, entry.uri, 1600) else null
+    val uri = entry.uri?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+    val mime = uri?.let { runCatching { context.contentResolver.getType(it) }.getOrNull() } ?: ""
+    val lower = entry.label.lowercase()
+    val isVideo = mime.startsWith("video/") || lower.matches(Regex(".*\\.(mp4|mkv|webm|mov|3gp|avi)$"))
+    val isAudio = mime.startsWith("audio/") || lower.matches(Regex(".*\\.(mp3|m4a|wav|ogg|aac|flac)$"))
+    val isImage = mime.startsWith("image/") || lower.matches(Regex(".*\\.(jpg|jpeg|png|webp|gif|bmp)$"))
+
+    val fullImage = remember(entry.uri, isImage) {
+        if (isImage) loadBitmap(context, entry.uri, 1600) else null
     }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(entry.label, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column {
-                if (fullImage != null) {
+                if ((isVideo || isAudio) && uri != null) {
+                    AndroidView(
+                        factory = { ctx ->
+                            val player = ExoPlayer.Builder(ctx).build()
+                            player.setMediaItem(MediaItem.fromUri(uri))
+                            player.prepare()
+                            player.playWhenReady = true
+                            PlayerView(ctx).apply {
+                                this.player = player
+                                useController = true
+                                setShowFastForwardButton(true)
+                                setShowRewindButton(true)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().height(if (isVideo) 300.dp else 140.dp),
+                        onRelease = { view ->
+                            view.player?.release()
+                            view.player = null
+                        }
+                    )
+                } else if (fullImage != null) {
                     Image(fullImage, contentDescription = entry.label,
-                        modifier = Modifier.fillMaxWidth().height(280.dp).clip(RoundedCornerShape(8.dp)),
+                        modifier = Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(8.dp)),
                         contentScale = ContentScale.Fit)
+                } else if (entry.kind == "text" && entry.text != null) {
+                    Text(entry.text, fontSize = 14.sp, maxLines = 12, overflow = TextOverflow.Ellipsis)
                 } else {
-                    Text(entry.text ?: "${entry.peerName} · ${formatBytes(entry.sizeBytes)}", fontSize = 14.sp)
+                    Text("${entry.peerName} · ${formatBytes(entry.sizeBytes)}\n${fmt.format(Date(entry.timeMs))}",
+                        fontSize = 14.sp)
                 }
             }
         },

@@ -62,7 +62,12 @@ data class TransferState(
     val total: Int,
     val sentBytes: Long,
     val totalBytes: Long,
-    val isSending: Boolean
+    val isSending: Boolean,
+    val globalSentBytes: Long = 0L,
+    val globalTotalBytes: Long = 0L,
+    val speedBps: Long = 0L,
+    val etaMs: Long = -1L,
+    val waitingConfirm: Boolean = false
 )
 
 data class PendingShare(

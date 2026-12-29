@@ -23,6 +23,16 @@
 2. **Penolakan kiriman memutuskan koneksi (TCP RST) sehingga pengirim tidak menerima 403** — body belum dikuras sebelum socket ditutup. Diperbaiki: `drain(input, size)` sebelum `sendResponse(403/408)`. Terbukti dengan `HTTP 403 Ditolak penerima`.
 3. **Logcat bersih** — tidak ada `FATAL EXCEPTION` di PID aplikasi sepanjang alur di atas.
 
+## Catatan v1.3 (progres akurat, tab Transfer, notifikasi, pemutar media)
+- **Root cause bar progres tidak akurat (v1.2 & sebelumnya):** `LanSender` melaporkan byte yang ditulis ke `HttpURLConnection.outputStream` (buffer socket), bukan byte yang benar-benar diterima penerima; bar bisa mencapai 100% lebih awal lalu diam menunggu HTTP 200, dan progres direset per file.
+- **Perbaikan:** protokol ditambah header `X-Tetangga-Token` + `X-Tetangga-Progress-Port`; penerima mengirim UDP `TETANGGA_PROGRESS|<token>|<received>` tiap ~150 ms saat membaca body; pengirim menampilkan `min(bytesWritten, bytesConfirmed)`, agregat global lintas file/penerima, kecepatan (MB/s), ETA, dan status "Menunggu konfirmasi penerima".
+- **Bukti terukur (GM01 → vivo, 8 MB):** sampel progres `1% @2,42 s`, `21% @5,03 s`, `73% @7,68 s`, selesai `@10,46 s` — monoton, tidak loncat ke 100%.
+- **Notifikasi:** `NotificationChannel tetangga_transfer` muncul saat selesai (`Kiriman selesai · Berhasil mengirim 1 item`) dan saat berkas masuk (`Berkas diterima · qa_v13_video2.mp4 · Laptop Uji`), diverifikasi lewat `dumpsys notification`.
+- **Tab Transfer:** menampilkan progres aktif + riwayat pengiriman (Terkirim / Dibatalkan / gagal) — diverifikasi di GM01.
+- **Pemutar di aplikasi:** Media3 ExoPlayer 1.11.1 dipakai untuk video/audio (`qa_v13_video2.mp4` diputar di dialog pratinjau GM01; kontrol 00:03/00:03 terlihat), gambar memakai bitmap preview, teks ditampilkan penuh. `exifinterface` di-pin 1.3.7 (cached offline).
+- **Bug UI yang ditemukan & diperbaiki:** `remember(vm.history.toList())` di `FilesTab`/`RoomTab` menyebabkan daftar tidak langsung segar saat kiriman baru masuk di GM01 (perlu pindah tab); dihapus agar langsung membaca `SnapshotStateList`.
+- **Luar rumah (belum diimplementasi):** riset menunjukkan SHAREit sendiri **tidak** mengirim lewat internet/4G (Wi-Fi langsung / hotspot / Wi-Fi Direct, tanpa mobile data). Opsi yang direkomendasikan untuk lintas jaringan adalah overlay VPN Tailscale (sudah ada di laptop & HP Infinix) + target IP `100.x`, menunggu persetujuan arsitektur user.
+
 ## Catatan v1.2 (Ruangan, Berkas, Tandai perangkat, Tong sampah)
 Unit test: **vivo 1808** (`4L6SBMJBY9IJBIJN`, Android 8.1, `192.168.1.3`) ↔ **EVERCOSS GM01** (`358507050841537`, Android 11, `192.168.1.4`), keduanya via USB adb.
 - Pairing/auto-target: tandai perangkat di kedua sisi → FAB "Kirim" dan `ACTION_SEND` langsung ke perangkat ditandai tanpa chooser; "selalu terima" otomatis aktif (tanpa dialog persetujuan).

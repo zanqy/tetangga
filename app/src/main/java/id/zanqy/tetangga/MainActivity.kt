@@ -33,8 +33,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -228,7 +228,7 @@ fun TetanggaApp(vm: TetanggaViewModel) {
                     },
                     containerColor = Palette.Primary,
                     contentColor = androidx.compose.ui.graphics.Color.White,
-                    icon = { Icon(Icons.Filled.Send, contentDescription = null) },
+                    icon = { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null) },
                     text = { Text("Kirim") }
                 )
             }
@@ -239,7 +239,8 @@ fun TetanggaApp(vm: TetanggaViewModel) {
                     Triple(0, "Perangkat", Icons.Filled.Home),
                     Triple(1, "Ruangan", Icons.Filled.Email),
                     Triple(2, "Berkas", Icons.Filled.List),
-                    Triple(3, "Pengaturan", Icons.Filled.Settings)
+                    Triple(3, "Transfer", Icons.AutoMirrored.Filled.Send),
+                    Triple(4, "Pengaturan", Icons.Filled.Settings)
                 )
                 for ((id, label, icon) in items) {
                     NavigationBarItem(
@@ -272,7 +273,8 @@ fun TetanggaApp(vm: TetanggaViewModel) {
                 )
                 1 -> RoomTab(vm = vm)
                 2 -> FilesTab(vm = vm, context = context, onGoDevices = { tab = 0 })
-                3 -> SettingsTab(vm = vm, nameDraft = nameDraft, onNameDraft = { nameDraft = it })
+                3 -> TransferTab(vm = vm)
+                4 -> SettingsTab(vm = vm, nameDraft = nameDraft, onNameDraft = { nameDraft = it })
             }
         }
     }
@@ -321,12 +323,18 @@ fun TetanggaApp(vm: TetanggaViewModel) {
                     Text("Mengirim (${tr.index}/${tr.total})", fontWeight = FontWeight.SemiBold)
                     Text(tr.label, fontSize = 13.sp, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Spacer(Modifier.height(8.dp))
-                    val fraction = if (tr.totalBytes > 0) (tr.sentBytes.toFloat() / tr.totalBytes).coerceIn(0f, 1f) else 0f
+                    val fraction = if (tr.globalTotalBytes > 0)
+                        (tr.globalSentBytes.toFloat() / tr.globalTotalBytes).coerceIn(0f, 1f)
+                    else 0f
                     LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(4.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${formatBytes(tr.sentBytes)} / ${formatBytes(tr.totalBytes)}", fontSize = 12.sp, color = Palette.Muted)
+                        Text("${formatBytes(tr.globalSentBytes)} / ${formatBytes(tr.globalTotalBytes)} (%.0f%%)".format(fraction * 100),
+                            fontSize = 12.sp, color = Palette.Muted)
                         TextButton(onClick = { vm.cancelTransfer() }) { Text("Batal") }
+                    }
+                    if (tr.waitingConfirm) {
+                        Text("Menunggu konfirmasi penerima…", fontSize = 11.sp, color = Palette.Warning)
                     }
                 } else {
                     Text(vm.receivingLabel ?: "Menerima…", fontWeight = FontWeight.SemiBold)

@@ -20,8 +20,8 @@ android {
         applicationId = "id.zanqy.tetangga"
         minSdk = 24
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     signingConfigs {
@@ -76,4 +76,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling:1.8.1")
 
     implementation("com.google.code.gson:gson:2.11.0")
+    implementation("androidx.media3:media3-exoplayer:1.11.1")
+    implementation("androidx.media3:media3-ui:1.11.1")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
 }

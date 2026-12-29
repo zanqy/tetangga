@@ -104,6 +104,12 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
                     } else {
                         "Gagal menerima ${entry.label} (${entry.status})"
                     }
+                    val ctx = getApplication<Application>()
+                    notifyCompletion(
+                        ctx,
+                        if (entry.status == "Diterima") "Berkas diterima" else "Berkas gagal diterima",
+                        "${entry.label} · ${entry.peerName}"
+                    )
                 }
             }
         ).also { it.start() }
@@ -308,23 +314,46 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         val total = items.size * targets.size
+        val globalTotal = items.sumOf { it.sizeBytes } * targets.size.toLong().coerceAtLeast(1)
+        var globalDone = 0L
         var index = 0
         var okCount = 0
         var lastError = ""
+        var lastTick = System.currentTimeMillis()
+        var lastTickBytes = 0L
         for (peer in targets) {
             for (item in items) {
                 index++
                 val sender = LanSender()
                 currentSender = sender
+                val itemStartGlobal = globalDone
+                lastTick = System.currentTimeMillis()
+                lastTickBytes = itemStartGlobal
                 withContext(Dispatchers.Main) {
-                    transfer = TransferState(item.displayName, index, total, 0L, item.sizeBytes, true)
+                    transfer = TransferState(item.displayName, index, total, 0L, item.sizeBytes, true,
+                        itemStartGlobal, globalTotal.coerceAtLeast(1L))
                 }
                 val result = sender.send(ctx, deviceId, deviceName, peer, item) { sent, totalBytes ->
+                    val now = System.currentTimeMillis()
+                    val dt = ((now - lastTick) / 1000.0).coerceAtLeast(0.05)
+                    val globalSent = itemStartGlobal + sent
+                    val speed = ((globalSent - lastTickBytes) / dt).toLong().coerceAtLeast(0L)
+                    val remain = globalTotal - globalSent
+                    val eta = if (speed > 0 && remain > 0) (remain * 1000 / speed) else -1L
+                    lastTick = now
+                    lastTickBytes = globalSent
                     viewModelScope.launch(Dispatchers.Main) {
-                        transfer = TransferState(item.displayName, index, total, sent, totalBytes, true)
+                        transfer = TransferState(
+                            label = item.displayName, index = index, total = total,
+                            sentBytes = sent, totalBytes = totalBytes, isSending = true,
+                            globalSentBytes = globalSent, globalTotalBytes = globalTotal.coerceAtLeast(1L),
+                            speedBps = speed, etaMs = eta,
+                            waitingConfirm = sent >= totalBytes && totalBytes > 0
+                        )
                     }
                 }
                 currentSender = null
+                globalDone = itemStartGlobal + item.sizeBytes
                 val label = if (item.kind == "text") item.text?.take(80) ?: "Pesan teks" else item.displayName
                 addHistory(HistoryEntry(
                     direction = "Keluar", peerName = peer.name, peerId = peer.id, label = label,
@@ -334,14 +363,39 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
                 if (result.ok) okCount++ else lastError = "${peer.name}: ${result.message}"
             }
         }
+        val summary = if (okCount == total) "Berhasil mengirim $okCount item"
+        else if (okCount > 0) "$okCount berhasil, sebagian gagal — $lastError"
+        else "Gagal mengirim — $lastError"
+        notifyCompletion(ctx, if (okCount == total) "Kiriman selesai" else "Kiriman bermasalah", summary)
         withContext(Dispatchers.Main) {
             transfer = null
-            snackbar = if (okCount == total) "Berhasil mengirim ke $okCount penerima"
-            else if (okCount > 0) "$okCount berhasil, sebagian gagal — $lastError"
-            else "Gagal mengirim — $lastError"
+            snackbar = summary
         }
         } finally {
             if (!flashState.active) flash?.releasePerfLocks()
+        }
+    }
+
+    fun notifyCompletion(ctx: Context, title: String, body: String) {
+        try {
+            val mgr = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager ?: return
+            val channelId = "tetangga_transfer"
+            if (Build.VERSION.SDK_INT >= 26) {
+                val ch = android.app.NotificationChannel(channelId, "Status pengiriman",
+                    android.app.NotificationManager.IMPORTANCE_DEFAULT)
+                mgr.createNotificationChannel(ch)
+            }
+            val notification = androidx.core.app.NotificationCompat.Builder(ctx, channelId)
+                .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(androidx.core.app.NotificationCompat.BigTextStyle().bigText(body))
+                .setAutoCancel(true)
+                .setPriority(androidx.core.app.NotificationCompat.PRIORITY_DEFAULT)
+                .build()
+            mgr.notify(System.currentTimeMillis().toInt(), notification)
+        } catch (e: Exception) {
+            Log.w("TetanggaNotif", "notifyCompletion: ${e.message}")
         }
     }
 

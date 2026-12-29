@@ -12,6 +12,8 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.InetSocketAddress
@@ -124,6 +126,36 @@ class LanServer(
             val mime = decode(headers["x-tetangga-mime"] ?: "application/octet-stream")
             val size = headers["x-tetangga-file-size"]?.toLongOrNull() ?: -1L
             ctxFrom = fromName; ctxName = fileName; ctxKind = kind; ctxSize = size
+            val transferToken = headers["x-tetangga-token"] ?: ""
+            val progressPort = headers["x-tetangga-progress-port"]?.toIntOrNull() ?: 0
+            val progressTarget = if (progressPort > 0 && transferToken.isNotEmpty()) {
+                try { InetSocketAddress(sock.inetAddress, progressPort) } catch (_: Exception) { null }
+            } else null
+            val progressSock = if (progressTarget != null) runCatching { DatagramSocket() }.getOrNull() else null
+            var lastProgressAt = 0L
+            fun reportProgress(bytes: Long, force: Boolean = false) {
+                val sockP = progressSock ?: return
+                val target = progressTarget ?: return
+                val now = System.currentTimeMillis()
+                if (!force && now - lastProgressAt < 150L) return
+                lastProgressAt = now
+                val msg = "TETANGGA_PROGRESS|$transferToken|$bytes".toByteArray(StandardCharsets.UTF_8)
+                runCatching { sockP.send(DatagramPacket(msg, msg.size, target)) }
+            }
+            fun <T : InputStream> tracked(src: T): InputStream = object : java.io.FilterInputStream(src) {
+                var total = 0L
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    val n = super.read(b, off, len)
+                    if (n > 0) { total += n; reportProgress(total) }
+                    return n
+                }
+                override fun read(): Int {
+                    val n = super.read()
+                    if (n >= 0) { total += 1; reportProgress(total) }
+                    return n
+                }
+            }
+            try {
             val fromIp = sock.inetAddress?.hostAddress ?: ""
             if (fromId.isEmpty() || (kind != "file" && kind != "text") || size < 0) {
                 sendResponse(output, 400, "Header tidak lengkap")
@@ -183,30 +215,35 @@ class LanServer(
             Log.d(TAG, "disetujui kind=$kind name=$fileName size=$size")
 
             if (kind == "text") {
-                val bytes = readFully(input, minOf(size, MAX_TEXT_BYTES))
+                val bytes = readFully(tracked(input), minOf(size, MAX_TEXT_BYTES))
                 Log.d(TAG, "body terbaca ${bytes.size} byte")
+                reportProgress(bytes.size.toLong(), force = true)
                 val text = String(bytes, StandardCharsets.UTF_8)
                 sendResponse(output, 200, "OK")
                 Log.d(TAG, "respons 200 terkirim")
                 onResult(HistoryEntry(
-                    direction = "Masuk", peerName = fromName, label = text.take(80).ifBlank { "Pesan teks" },
+                    direction = "Masuk", peerName = fromName, peerId = null, label = text.take(80).ifBlank { "Pesan teks" },
                     sizeBytes = bytes.size.toLong(), kind = "text", status = "Diterima", text = text
                 ))
             } else {
-                val saved = saveToDownloads(context, fileName, mime) { out -> copyExact(input, out, size) }
+                val saved = saveToDownloads(context, fileName, mime) { out -> copyExact(tracked(input), out, size) }
                 if (saved != null) {
+                    reportProgress(size, force = true)
                     sendResponse(output, 200, "OK")
                     onResult(HistoryEntry(
-                        direction = "Masuk", peerName = fromName, label = fileName,
+                        direction = "Masuk", peerName = fromName, peerId = null, label = fileName,
                         sizeBytes = size, kind = "file", status = "Diterima", uri = saved.toString()
                     ))
                 } else {
                     sendResponse(output, 500, "Gagal menyimpan berkas")
                     onResult(HistoryEntry(
-                        direction = "Masuk", peerName = fromName, label = fileName,
+                        direction = "Masuk", peerName = fromName, peerId = null, label = fileName,
                         sizeBytes = size, kind = "file", status = "Gagal"
                     ))
                 }
+            }
+            } finally {
+                runCatching { progressSock?.close() }
             }
         } catch (e: Exception) {
             Log.w(TAG, "handle: ${e.message}")
@@ -226,10 +263,12 @@ class LanServer(
 class LanSender {
     @Volatile private var cancelled = false
     private var connection: HttpURLConnection? = null
+    private var progressSock: DatagramSocket? = null
 
     fun cancel() {
         cancelled = true
         connection?.disconnect()
+        runCatching { progressSock?.close() }
     }
 
     fun send(
@@ -241,6 +280,30 @@ class LanSender {
         onProgress: (Long, Long) -> Unit
     ): SendResult {
         cancelled = false
+        val token = UUID.randomUUID().toString()
+        val confirmed = java.util.concurrent.atomic.AtomicLong(0L)
+        val progressSockLocal = runCatching { DatagramSocket(0) }.getOrNull()
+        progressSock = progressSockLocal
+        val progressPort = progressSockLocal?.localPort ?: 0
+        val listener = if (progressSockLocal != null) Thread({
+            val buf = ByteArray(256)
+            val pkt = DatagramPacket(buf, buf.size)
+            while (!cancelled) {
+                try {
+                    progressSockLocal.receive(pkt)
+                    val msg = String(pkt.data, pkt.offset, pkt.length, StandardCharsets.UTF_8)
+                    val parts = msg.split("|")
+                    if (parts.size == 3 && parts[0] == "TETANGGA_PROGRESS" && parts[1] == token) {
+                        val bytes = parts[2].toLongOrNull() ?: continue
+                        if (bytes > confirmed.get()) confirmed.set(bytes)
+                    }
+                } catch (_: Exception) {
+                    if (cancelled || progressSockLocal.isClosed) break
+                }
+            }
+        }, "tetangga-ack") else null
+        listener?.start()
+        val t0 = System.currentTimeMillis()
         val url = URL("http://${peer.ip}:${peer.port}/send")
         val conn = url.openConnection() as HttpURLConnection
         connection = conn
@@ -251,6 +314,8 @@ class LanSender {
             conn.readTimeout = 600_000
             conn.setRequestProperty("X-Tetangga-Id", selfId)
             conn.setRequestProperty("X-Tetangga-Name", enc(selfName))
+            conn.setRequestProperty("X-Tetangga-Token", token)
+            conn.setRequestProperty("X-Tetangga-Progress-Port", progressPort.toString())
             conn.setRequestProperty("X-Tetangga-Kind", item.kind)
             conn.setRequestProperty("X-Tetangga-File-Name", enc(item.displayName))
             conn.setRequestProperty("X-Tetangga-Mime", enc(item.mime))
@@ -264,6 +329,7 @@ class LanSender {
                 context.contentResolver.openInputStream(item.uri ?: return SendResult(false, "Berkas tidak ditemukan"))
                     ?: return SendResult(false, "Berkas tidak dapat dibaca")
             }
+            val startedAt = System.currentTimeMillis()
             input.use { src ->
                 conn.outputStream.use { dst ->
                     val buf = ByteArray(131072)
@@ -275,8 +341,13 @@ class LanSender {
                         dst.write(buf, 0, n)
                         written += n
                         val now = System.currentTimeMillis()
+                        // Progres memakai konfirmasi byte dari penerima (UDP ACK) bila tersedia,
+                        // bukan sekadar byte yang masuk buffer socket pengirim.
+                        val ack = confirmed.get()
+                        val visible = if (ack > 0) minOf(written, ack) else
+                            if (now - startedAt > 1500) written else (written * 0.9).toLong()
                         if (now - lastReport > 120L || written == item.sizeBytes) {
-                            onProgress(written, item.sizeBytes)
+                            onProgress(visible, item.sizeBytes)
                             lastReport = now
                         }
                     }
@@ -285,6 +356,7 @@ class LanSender {
             }
             if (cancelled) return SendResult(false, "Dibatalkan")
             val code = conn.responseCode
+            if (code == 200) onProgress(item.sizeBytes, item.sizeBytes)
             val message = when (code) {
                 200 -> "Terkirim"
                 403 -> "Ditolak penerima"
@@ -292,23 +364,25 @@ class LanSender {
                 413 -> "Berkas terlalu besar untuk penerima"
                 else -> "Gagal (HTTP $code)"
             }
-            SendResult(code == 200, message)
+            SendResult(code == 200, message, System.currentTimeMillis() - t0)
         } catch (e: java.net.SocketTimeoutException) {
-            SendResult(false, "Waktu habis / penerima tidak merespons")
+            SendResult(false, "Waktu habis / penerima tidak merespons", System.currentTimeMillis() - t0)
         } catch (e: java.net.ConnectException) {
-            SendResult(false, "Perangkat tidak dapat dijangkau")
+            SendResult(false, "Perangkat tidak dapat dijangkau", System.currentTimeMillis() - t0)
         } catch (e: IOException) {
-            SendResult(false, if (cancelled) "Dibatalkan" else "Koneksi terputus: ${e.message ?: "Wi-Fi bermasalah"}")
+            SendResult(false, if (cancelled) "Dibatalkan" else "Koneksi terputus: ${e.message ?: "Wi-Fi bermasalah"}", System.currentTimeMillis() - t0)
         } catch (e: Exception) {
-            SendResult(false, "Gagal mengirim: ${e.message ?: "error tidak diketahui"}")
+            SendResult(false, "Gagal mengirim: ${e.message ?: "error tidak diketahui"}", System.currentTimeMillis() - t0)
         } finally {
             conn.disconnect()
             connection = null
+            runCatching { progressSockLocal?.close() }
+            progressSock = null
         }
     }
 }
 
-data class SendResult(val ok: Boolean, val message: String)
+data class SendResult(val ok: Boolean, val message: String, val elapsedMs: Long = 0L)
 
 private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 private fun decode(value: String): String = runCatching { URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
