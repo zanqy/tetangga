@@ -28,6 +28,16 @@ Gate 5G (`si/f6i.n()`): menolak daftar model tertentu (`SM-A107F`, `SM-A207F`, `
 
 Jadi bukan protokol UDP rahasia: **perbedaan utama ada di link (5 GHz langsung / AP sendiri, bebas kemacetan router 2,4 GHz), bukan di format file**. Klaim "4–5× lebih cepat" (`asl`) konsisten dengan perpindahan dari 2,4 GHz bersama ke 5 GHz eksklusif.
 
+## Peran Bluetooth (kenapa wajib hidup)
+Bukan jalur data — **out-of-band discovery / connection-assist**:
+- Strings UI: `ax7` "Bluetooth is used to increase user connection speed", `bdj` "Simply enable Bluetooth for a quick connection without password", `bf2` "Open Bluetooth to quicken the connection speed", `d46` "uses low-power Bluetooth", `aiu` "Ask your friends to enable Bluetooth and set Visible to other devices".
+- Status discovery `BaseSendScanPage$Status` memuat `CONNECTING_BLE` (terpisah dari `CONNECTING`/`CONNECTED`); log `BTConnectAssist`, `onMatchedInfo`.
+- Gate: `ble_start_when_support_5g` + log `"not support 5g, no need start ble"` → BLE dinyalakan khusus untuk jalur 5 GHz/Ultra Fast.
+- Implementasi: `BluetoothLeAdvertiser`, `BluetoothLeScanner`, `BluetoothGattServer` dengan service UUID `0000f100-0000-1000-8000-00805f9b34fb` dan karakteristik `aeaeff20/21`, `aeaeff30/31` (`si/oy0`); parser advertisement `BLEInfo` (`si/by0`); classic BT discovery `cfg_enable_bt_for_discover`, `bt_preconnect_delay_duration` (`si/zy0`); telemetri `BLE_AdvertiseResult`, `connect_ble_failed`, `trans_ble_max_open_duration`.
+- Alur: BLE mencocokkan perangkat & membantu negosiasi koneksi AP/hotspot tanpa ketik password, lalu dibatasi/dimatikan setelah Wi-Fi terhubung; file tetap lewat HTTP di Wi-Fi.
+
+Catatan batas: dari statis tidak terbukti isi payload BLE secara lengkap (mis. apakah SSID/password dikirim lewat GATT atau hanya token + info 5G); perlu packet capture/Sniffer BLE untuk memastikannya.
+
 ## Yang TIDAK terbukti dari statis
 - Tidak ditemukan konfigurasi chunk/parallel-stream eksplisit per file di dex (mis. `chunk_size`, `max_conn`, `thread_count` untuk transfer). Article pihak ketiga menyebut multi-threading, tetapi bukti statis di build ini tidak mengonfirmasikannya; bisa jadi paralel antar-file atau dioptimasi di lapisan OS/link. Perlu packet capture saat SHAREit berjalan untuk memastikannya.
 - Tidak ada pengujian runtime SHAREit di perangkat dalam sesi ini.
