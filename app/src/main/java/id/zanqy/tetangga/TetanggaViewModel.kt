@@ -1,0 +1,313 @@
+package id.zanqy.tetangga
+
+import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.os.Build
+import android.provider.OpenableColumns
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
+    private val prefs = app.getSharedPreferences("tetangga_prefs", Context.MODE_PRIVATE)
+    private val gson = Gson()
+
+    val deviceId: String
+    var deviceName by mutableStateOf("")
+        private set
+    var wifiIp by mutableStateOf<String?>(null)
+        private set
+    var wifiOn by mutableStateOf(true)
+        private set
+    var peers = mutableStateListOf<Peer>()
+        private set
+    var history = mutableStateListOf<HistoryEntry>()
+        private set
+    var trustedIds = mutableStateListOf<String>()
+        private set
+    var incoming by mutableStateOf<IncomingRequest?>(null)
+        private set
+    var receivingLabel by mutableStateOf<String?>(null)
+        private set
+    var transfer by mutableStateOf<TransferState?>(null)
+        private set
+    var snackbar by mutableStateOf<String?>(null)
+        private set
+    var pendingShare by mutableStateOf<PendingShare?>(null)
+
+    private var discovery: LanDiscovery? = null
+    private var server: LanServer? = null
+    private var currentSender: LanSender? = null
+    private val pendingRequests = ArrayList<Pair<IncomingRequest, (Boolean) -> Unit>>()
+
+    init {
+        deviceId = prefs.getString("deviceId", null) ?: UUID.randomUUID().toString().also {
+            prefs.edit().putString("deviceId", it).apply()
+        }
+        deviceName = prefs.getString("deviceName", null) ?: android.os.Build.MODEL
+        val historyType = object : TypeToken<List<HistoryEntry>>() {}.type
+        runCatching {
+            gson.fromJson<List<HistoryEntry>>(prefs.getString("history", "[]"), historyType)
+        }.getOrNull()?.let { history.addAll(it) }
+        val trustedType = object : TypeToken<List<String>>() {}.type
+        runCatching {
+            gson.fromJson<List<String>>(prefs.getString("trusted", "[]"), trustedType)
+        }.getOrNull()?.let { trustedIds.addAll(it) }
+    }
+
+    fun start() {
+        if (server != null) return
+        refreshWifi()
+        server = LanServer(
+            context = getApplication(),
+            onRequest = { req, decide ->
+                viewModelScope.launch(Dispatchers.Main) {
+                    pendingRequests.add(req to decide)
+                    Log.d("TetanggaVM", "onRequest queued token=${req.token} size=${pendingRequests.size}")
+                    if (incoming == null) showNextIncoming()
+                }
+            },
+            isAutoAccept = { id -> trustedIds.contains(id) },
+            onResult = { entry ->
+                viewModelScope.launch(Dispatchers.Main) {
+                    receivingLabel = null
+                    addHistory(entry)
+                    snackbar = if (entry.status == "Diterima") {
+                        "Diterima: ${entry.label}"
+                    } else {
+                        "Gagal menerima ${entry.label} (${entry.status})"
+                    }
+                }
+            }
+        ).also { it.start() }
+
+        discovery = LanDiscovery(
+            context = getApplication(),
+            selfProvider = {
+                Announce(
+                    id = deviceId,
+                    name = deviceName,
+                    model = android.os.Build.MODEL,
+                    port = server!!.port
+                )
+            },
+            onPeer = { peer ->
+                viewModelScope.launch(Dispatchers.Main) {
+                    val idx = peers.indexOfFirst { it.id == peer.id }
+                    if (idx >= 0) peers[idx] = peer else peers.add(peer)
+                    peers.sortBy { it.name.lowercase() }
+                }
+            },
+            onPrune = { expired ->
+                viewModelScope.launch(Dispatchers.Main) {
+                    peers.removeAll { expired.contains(it.id) }
+                }
+            }
+        ).also { it.start() }
+    }
+
+    private fun showNextIncoming() {
+        incoming = pendingRequests.firstOrNull()?.first
+    }
+
+    fun decideIncoming(accept: Boolean) {
+        val current = incoming ?: run {
+            Log.w("TetanggaVM", "decideIncoming called with incoming=null")
+            return
+        }
+        val idx = pendingRequests.indexOfFirst { it.first.token == current.token }
+        Log.d("TetanggaVM", "decideIncoming accept=$accept token=${current.token} idx=$idx size=${pendingRequests.size}")
+        val decision = if (idx >= 0) pendingRequests.removeAt(idx).second else null
+        incoming = null
+        if (accept) receivingLabel = "Menerima ${current.fileName}…"
+        decision?.invoke(accept)
+        showNextIncoming()
+    }
+
+    fun dismissSnackbar() { snackbar = null }
+
+    fun refresh() {
+        refreshWifi()
+        discovery?.announceNow()
+    }
+
+    private fun refreshWifi() {
+        val ctx = getApplication<Application>()
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val active = cm?.activeNetwork
+        val caps = if (active != null) cm.getNetworkCapabilities(active) else null
+        wifiOn = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        wifiIp = getLocalIpString(ctx)
+    }
+
+    fun setName(raw: String): Boolean {
+        val clean = raw.trim().take(32)
+        if (clean.isEmpty()) return false
+        deviceName = clean
+        prefs.edit().putString("deviceName", clean).apply()
+        discovery?.announceNow()
+        return true
+    }
+
+    fun toggleTrusted(id: String) {
+        if (trustedIds.contains(id)) trustedIds.remove(id) else trustedIds.add(id)
+        prefs.edit().putString("trusted", gson.toJson(trustedIds)).apply()
+        snackbar = if (trustedIds.contains(id)) "Terima otomatis aktif untuk perangkat ini"
+        else "Terima otomatis dimatikan"
+    }
+
+    fun prepareShare(share: PendingShare) {
+        pendingShare = share
+    }
+
+    fun clearShare() { pendingShare = null }
+
+    @Suppress("UNCHECKED_CAST")
+    fun sendFromShare(peerIds: List<String>, onDone: () -> Unit) {
+        val share = pendingShare ?: return
+        pendingShare = null
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val items = mutableListOf<SendItem>()
+            if (share.text != null && share.uris.isEmpty()) {
+                items.add(SendItem(null, share.text, "Pesan teks", "text/plain",
+                    share.text.toByteArray(Charsets.UTF_8).size.toLong(), "text"))
+            }
+            for (uri in share.uris) {
+                items.add(resolveUri(ctx, uri))
+            }
+            performSend(items, peerIds)
+            withContext(Dispatchers.Main) { onDone() }
+        }
+    }
+
+    fun sendFiles(uris: List<Uri>, peerIds: List<String>) {
+        if (uris.isEmpty() || peerIds.isEmpty()) return
+        val ctx = getApplication<Application>()
+        viewModelScope.launch(Dispatchers.IO) {
+            val items = uris.map { resolveUri(ctx, it) }
+            performSend(items, peerIds)
+        }
+    }
+
+    fun sendText(text: String, peerIds: List<String>) {
+        val clean = text.trim()
+        if (clean.isEmpty() || peerIds.isEmpty()) return
+        val bytes = clean.toByteArray(Charsets.UTF_8)
+        viewModelScope.launch(Dispatchers.IO) {
+            performSend(listOf(SendItem(null, clean, clean.take(60), "text/plain", bytes.size.toLong(), "text")), peerIds)
+        }
+    }
+
+    fun cancelTransfer() {
+        currentSender?.cancel()
+    }
+
+    private suspend fun performSend(items: List<SendItem>, peerIds: List<String>) {
+        val ctx = getApplication<Application>()
+        val targets = peers.filter { peerIds.contains(it.id) }
+        if (targets.isEmpty()) {
+            withContext(Dispatchers.Main) { snackbar = "Perangkat tujuan sudah tidak terhubung" }
+            return
+        }
+        val total = items.size * targets.size
+        var index = 0
+        var okCount = 0
+        var lastError = ""
+        for (peer in targets) {
+            for (item in items) {
+                index++
+                val sender = LanSender()
+                currentSender = sender
+                withContext(Dispatchers.Main) {
+                    transfer = TransferState(item.displayName, index, total, 0L, item.sizeBytes, true)
+                }
+                val result = sender.send(ctx, deviceId, deviceName, peer, item) { sent, totalBytes ->
+                    viewModelScope.launch(Dispatchers.Main) {
+                        transfer = TransferState(item.displayName, index, total, sent, totalBytes, true)
+                    }
+                }
+                currentSender = null
+                val label = if (item.kind == "text") item.text?.take(80) ?: "Pesan teks" else item.displayName
+                addHistory(HistoryEntry(
+                    direction = "Keluar", peerName = peer.name, label = label,
+                    sizeBytes = item.sizeBytes, kind = item.kind,
+                    status = if (result.ok) "Terkirim" else result.message
+                ))
+                if (result.ok) okCount++ else lastError = "${peer.name}: ${result.message}"
+            }
+        }
+        withContext(Dispatchers.Main) {
+            transfer = null
+            snackbar = if (okCount == total) "Berhasil mengirim ke $okCount penerima"
+            else if (okCount > 0) "$okCount berhasil, sebagian gagal — $lastError"
+            else "Gagal mengirim — $lastError"
+        }
+    }
+
+    private fun addHistory(entry: HistoryEntry) {
+        history.add(0, entry)
+        if (history.size > 200) history.removeAt(history.lastIndex)
+        prefs.edit().putString("history", gson.toJson(history.toList())).apply()
+    }
+
+    private fun resolveUri(ctx: Context, uri: Uri): SendItem {
+        var name = "berkas_${System.currentTimeMillis()}"
+        var size = -1L
+        try {
+            ctx.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (cursor.moveToFirst()) {
+                    if (nameIdx >= 0) cursor.getString(nameIdx)?.let { name = it }
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) size = cursor.getLong(sizeIdx)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("Tetangga", "resolveUri: ${e.message}")
+        }
+        val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
+        if (size < 0) {
+            size = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.available().toLong() } }.getOrNull() ?: 0L
+            // available() bukan ukuran pasti untuk URI non-file; tetap kirim stream penuh,
+            // tapi Content-Length harus tepat -> hitung dengan membaca sekali untuk URI kecil.
+            if (uri.scheme == "content") {
+                val exact = runCatching {
+                    ctx.contentResolver.openInputStream(uri)?.use { inp ->
+                        var count = 0L
+                        val buf = ByteArray(65536)
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n < 0) break
+                            count += n
+                        }
+                        count
+                    }
+                }.getOrNull()
+                if (exact != null) size = exact
+            }
+        }
+        return SendItem(uri, null, name, mime, size, "file")
+    }
+
+    override fun onCleared() {
+        currentSender?.cancel()
+        server?.stop()
+        discovery?.stop()
+        super.onCleared()
+    }
+}
