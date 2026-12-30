@@ -2,6 +2,8 @@
 
 Bagikan file, foto, dan teks antar perangkat Android yang terhubung ke **Wi-Fi yang sama**. Tanpa akun, tanpa internet, tanpa cloud.
 
+> **Tema v1.5:** Frosted Glass — gradasi biru→ungu→koral dengan kartu kaca translusen (lihat preview `tetangga-ui-03` di https://zanqy.github.io/preview/).
+
 ## Cara pakai
 1. Pasang Tetangga di minimal dua perangkat pada Wi-Fi yang sama.
 2. Buka aplikasi di kedua perangkat — daftar perangkat muncul otomatis dalam ~2 detik.

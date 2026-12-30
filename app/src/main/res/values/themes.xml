@@ -1,7 +1,7 @@
 <resources>
     <style name="Theme.Tetangga" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:statusBarColor">#0F766E</item>
-        <item name="android:navigationBarColor">#FFFFFF</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:statusBarColor">#1B3B6F</item>
+        <item name="android:navigationBarColor">#16294D</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>

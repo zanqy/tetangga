@@ -190,7 +190,7 @@ fun RoomTab(vm: TetanggaViewModel) {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text((msgs.last().peerName.take(1)).uppercase(), fontWeight = FontWeight.Bold,
-                                    color = Palette.PrimaryDark, fontSize = 17.sp)
+                                    color = Color.White, fontSize = 17.sp)
                             }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
@@ -265,7 +265,7 @@ fun FilesTab(vm: TetanggaViewModel, context: android.content.Context, onGoDevice
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(entry.label.take(1).uppercase(), fontWeight = FontWeight.Bold,
-                                        color = Palette.PrimaryDark, fontSize = 20.sp)
+                                        color = Color.White, fontSize = 20.sp)
                                 }
                             }
                             Spacer(Modifier.width(12.dp))

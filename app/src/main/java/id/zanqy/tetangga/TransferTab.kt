@@ -79,12 +79,12 @@ fun TransferTab(vm: TetanggaViewModel) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text("Mengirim (${tr.index}/${tr.total})", fontWeight = FontWeight.Bold, fontSize = 15.sp,
-                                    color = Palette.PrimaryDark)
+                                    color = Color.White)
                                 Text(tr.label, fontSize = 13.sp, color = Palette.OnSurface,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Text("%.0f%%".format(pct * 100), fontWeight = FontWeight.Bold,
-                                fontSize = 20.sp, color = Palette.PrimaryDark)
+                                fontSize = 20.sp, color = Color.White)
                         }
                         Spacer(Modifier.height(10.dp))
                         LinearProgressIndicator(progress = { pct }, modifier = Modifier.fillMaxWidth())
@@ -130,7 +130,7 @@ fun TransferTab(vm: TetanggaViewModel) {
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             Modifier.size(36.dp).clip(CircleShape)
-                                .background(if (ok) Palette.SuccessTint else Color(0xFFFDECEA)),
+                                .background(if (ok) Palette.SuccessTint else Color(0x33FF6B6B)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(

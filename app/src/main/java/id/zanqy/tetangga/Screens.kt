@@ -99,7 +99,7 @@ fun DevicesTab(
                         Column(Modifier.weight(1f)) {
                             Text(
                                 "Wi-Fi · ${vm.wifiIp ?: "menghubungkan…"}",
-                                fontWeight = FontWeight.SemiBold, color = Palette.PrimaryDark, fontSize = 14.sp
+                                fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 14.sp
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
@@ -262,7 +262,7 @@ private fun PeerCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(peer.name.take(1).uppercase(), fontWeight = FontWeight.Bold,
-                        color = Palette.PrimaryDark, fontSize = 18.sp)
+                        color = Color.White, fontSize = 18.sp)
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
@@ -271,7 +271,7 @@ private fun PeerCard(
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (paired) {
                             Spacer(Modifier.width(6.dp))
-                            Text("• Ditandai", fontSize = 11.sp, color = Palette.PrimaryDark,
+                            Text("• Ditandai", fontSize = 11.sp, color = Color.White,
                                 fontWeight = FontWeight.SemiBold)
                         }
                     }
@@ -282,7 +282,7 @@ private fun PeerCard(
                     Icon(
                         Icons.Filled.Star,
                         contentDescription = if (trusted) "Matikan terima otomatis" else "Aktifkan terima otomatis",
-                        tint = if (trusted) Color(0xFFC77700) else Palette.Muted
+                        tint = if (trusted) Palette.Warning else Color(0x66FFFFFF)
                     )
                 }
             }
@@ -437,7 +437,7 @@ fun SettingsTab(
                                 Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Filled.Star, contentDescription = null, tint = Color(0xFFC77700), modifier = Modifier.size(18.dp))
+                                Icon(Icons.Filled.Star, contentDescription = null, tint = Palette.Warning, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(peer?.name ?: "Perangkat tepercaya (${id.take(8)}…)",
                                     fontSize = 13.sp, modifier = Modifier.weight(1f),

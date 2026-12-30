@@ -23,6 +23,11 @@
 2. **Penolakan kiriman memutuskan koneksi (TCP RST) sehingga pengirim tidak menerima 403** — body belum dikuras sebelum socket ditutup. Diperbaiki: `drain(input, size)` sebelum `sendResponse(403/408)`. Terbukti dengan `HTTP 403 Ditolak penerima`.
 3. **Logcat bersih** — tidak ada `FATAL EXCEPTION` di PID aplikasi sepanjang alur di atas.
 
+## Catatan v1.5 (tema Frosted Glass)
+- Seluruh app di-reskin mengikuti preview `tetangga-ui-03`: latar gradasi `#1B3B6F → #6A4C93 → #E07A5F`, kartu kaca translusen `#29FFFFFF` + border putih 28%, teks putih, aksen putih dengan teks navy, dialog dark-glass `#F21E2A44`, nav bar translusen, status bar navy senada.
+- Perbaikan teks hitam bawaan (LocalContentColor) lewat `Scaffold(contentColor = OnSurface)` + `CompositionLocalProvider`; judul top bar kini mengikuti tab (Perangkat/Ruangan/Berkas/Transfer/Pengaturan); bintang "terima otomatis" non-aktif dibuat redup 40% agar beda jelas dari yang aktif (amber).
+- Diverifikasi di GM01 lewat screenshot: Perangkat, Berkas, Transfer — tidak ada panel putih sisa tema lama, heading "Berkas diterima" dsb terbaca putih, kartu kaca di semua tab.
+
 ## Catatan v1.4 (Mode Mandiri + BLE connection-assist)
 - **Mode Mandiri** = jalur langsung antar dua perangkat **tanpa Wi-Fi ketiga, tanpa internet, tanpa pihak ketiga**: Wi-Fi Direct `DIRECT-Tt` (API 29+, 5 GHz bila didukung, fallback 2,4 GHz) atau `LocalOnlyHotspot` `Tetangga-Flash` (API 26+). Terverifikasi: GM01 `p2p0 192.168.188.202`, vivo `ap0 192.168.43.1`.
 - **BLE connection-assist** (ala SHAREit `BTConnectAssist`): host mengiklankan GATT service `0000f101-...` berisi JSON `{ssid, pass, ip, name, band, bssid}`; client scan BLE → baca karakteristik → tampil kartu "Gabung". Terverifikasi **dua arah**: vivo menemukan `EVERCOSS GM01 · 2,4 GHz · DIRECT-Tt`, GM01 menemukan `vivo 1808 · Hotspot lokal · Tetangga-Flash` (log `onCharacteristicRead status=0 len=104`).

@@ -89,7 +89,9 @@ class MainActivity : ComponentActivity() {
         handleShareIntent(intent)
         setContent {
             TetanggaTheme {
-                TetanggaApp(vm = vm)
+                GlassBackground {
+                    TetanggaApp(vm = vm)
+                }
             }
         }
     }
@@ -204,17 +206,26 @@ fun TetanggaApp(vm: TetanggaViewModel) {
     }
 
     Scaffold(
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
+        contentColor = Palette.OnSurface,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = Palette.Primary, titleContentColor = androidx.compose.ui.graphics.Color.White,
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    titleContentColor = androidx.compose.ui.graphics.Color.White,
                     actionIconContentColor = androidx.compose.ui.graphics.Color.White
                 ),
                 title = {
                     Column {
-                        Text("Tetangga", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                        Text("Kamu: ${vm.deviceName}", fontSize = 12.sp, color = androidx.compose.ui.graphics.Color(0xFFD7EDE9))
+                        Text("TETANGGA", fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                            letterSpacing = 2.sp, color = androidx.compose.ui.graphics.Color(0xCCFFFFFF))
+                        Text(
+                            listOf("Perangkat", "Ruangan", "Berkas", "Transfer", "Pengaturan")
+                                .getOrElse(tab) { "Perangkat" },
+                            fontWeight = FontWeight.Bold, fontSize = 24.sp
+                        )
+                        Text("Kamu: ${vm.deviceName}", fontSize = 12.sp, color = androidx.compose.ui.graphics.Color(0xCCFFFFFF))
                     }
                 }
             )
@@ -234,14 +245,14 @@ fun TetanggaApp(vm: TetanggaViewModel) {
                         }
                     },
                     containerColor = Palette.Primary,
-                    contentColor = androidx.compose.ui.graphics.Color.White,
+                    contentColor = Palette.PrimaryDark,
                     icon = { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null) },
                     text = { Text("Kirim") }
                 )
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = Palette.Surface) {
+            NavigationBar(containerColor = androidx.compose.ui.graphics.Color(0x1FFFFFFF), tonalElevation = 0.dp) {
                 val items = listOf(
                     Triple(0, "Perangkat", Icons.Filled.Home),
                     Triple(1, "Ruangan", Icons.Filled.Email),
@@ -254,7 +265,14 @@ fun TetanggaApp(vm: TetanggaViewModel) {
                         selected = tab == id,
                         onClick = { tab = id },
                         icon = { Icon(icon, contentDescription = label) },
-                        label = { Text(label, maxLines = 1) }
+                        label = { Text(label, maxLines = 1) },
+                        colors = androidx.compose.material3.NavigationBarItemDefaults.colors(
+                            selectedIconColor = androidx.compose.ui.graphics.Color.White,
+                            selectedTextColor = androidx.compose.ui.graphics.Color.White,
+                            indicatorColor = Palette.PrimaryTint,
+                            unselectedIconColor = Palette.Muted,
+                            unselectedTextColor = Palette.Muted
+                        )
                     )
                 }
             }
