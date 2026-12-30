@@ -41,14 +41,14 @@ import java.util.Locale
 
 private val transferFmt = SimpleDateFormat("HH:mm · dd MMM", Locale("id", "ID"))
 
-private fun fmtEta(ms: Long): String = when {
+fun fmtEta(ms: Long): String = when {
     ms < 0 -> "menghitung…"
     ms < 1000 -> "< 1 dtk"
     ms < 60_000 -> "${ms / 1000} dtk"
     else -> "${ms / 60_000} mnt ${(ms % 60_000) / 1000} dtk"
 }
 
-private fun fmtSpeed(bps: Long): String = when {
+fun fmtSpeed(bps: Long): String = when {
     bps <= 0 -> "—"
     bps < 1_000_000 -> "%.0f KB/s".format(bps / 1000.0)
     else -> "%.2f MB/s".format(bps / 1_000_000.0)

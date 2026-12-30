@@ -55,6 +55,13 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var directPeers = mutableStateListOf<DirectPeer>()
         private set
+    var session by mutableStateOf<SessionState?>(null)
+        private set
+    var sessionVisible by mutableStateOf(false)
+        private set
+    private val recvBytes = HashMap<Int, Long>()
+    private var recvBatchId: String = ""
+
     var snackbar by mutableStateOf<String?>(null)
         private set
     var pendingShare by mutableStateOf<PendingShare?>(null)
@@ -115,6 +122,13 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
                         if (entry.status == "Diterima") "Berkas diterima" else "Berkas gagal diterima",
                         "${entry.label} · ${entry.peerName}"
                     )
+                }
+            },
+            onTransferProgress = { batchId, fromName, idx, kind, name, itemSize, received, batchTotal, batchBytes ->
+                viewModelScope.launch(Dispatchers.Main) {
+                    if (kind == "file") {
+                        updateReceiveSession(batchId, fromName, idx, name, itemSize, received, batchTotal, batchBytes)
+                    }
                 }
             }
         ).also { it.start() }
@@ -221,6 +235,41 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    private fun updateReceiveSession(
+        batchId: String, fromName: String, idx: Int, name: String, itemSize: Long,
+        received: Long, batchTotal: Int, batchBytes: Long
+    ) {
+        if (recvBatchId != batchId) {
+            recvBatchId = batchId
+            recvBytes.clear()
+        }
+        recvBytes[idx] = received
+        val total = batchTotal.coerceAtLeast(1)
+        val curIdx = idx.coerceIn(0, total - 1)
+        val cur = session
+        val items = if (cur != null && cur.direction == "IN" && cur.batchId == batchId) {
+            cur.items.toMutableList()
+        } else {
+            MutableList(total) { i -> BatchItem("Berkas ${i + 1}", 0L, "Menunggu") }
+        }
+        while (items.size < total) items.add(BatchItem("Berkas ${items.size + 1}", 0L, "Menunggu"))
+        items[curIdx] = BatchItem(name, itemSize, if (received >= itemSize && itemSize > 0) "Diterima" else "Menerima")
+        val bytesDone = recvBytes.values.sum()
+        val allDone = items.all { it.status == "Diterima" }
+        session = SessionState(
+            direction = "IN", peerName = fromName, batchId = batchId, items = items,
+            bytesDone = bytesDone, bytesTotal = maxOf(batchBytes, items.sumOf { it.sizeBytes }),
+            done = allDone,
+            message = if (allDone) "${items.size} berkas diterima" else null
+        )
+        if (!sessionVisible) sessionVisible = true
+    }
+
+    fun dismissSession() {
+        sessionVisible = false
+        if (session?.done == true) session = null
     }
 
     fun dismissSnackbar() { snackbar = null }
@@ -352,6 +401,26 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
         }
         val total = items.size * targets.size
         val globalTotal = items.sumOf { it.sizeBytes } * targets.size.toLong().coerceAtLeast(1)
+        val batchId = UUID.randomUUID().toString()
+        val flatItems = ArrayList<BatchItem>(total)
+        for (peer in targets) {
+            for (item in items) {
+                val label = if (item.kind == "text") item.text?.take(60) ?: "Pesan teks" else item.displayName
+                flatItems.add(BatchItem(if (targets.size > 1) "$label → ${peer.name}" else label,
+                    item.sizeBytes, "Menunggu"))
+            }
+        }
+        val showSession = items.any { it.kind == "file" }
+        withContext(Dispatchers.Main) {
+            if (showSession) {
+                session = SessionState(
+                    direction = "OUT", peerName = targets.joinToString(", ") { it.name },
+                    batchId = batchId, items = flatItems, bytesDone = 0L,
+                    bytesTotal = globalTotal.coerceAtLeast(1L)
+                )
+                sessionVisible = true
+            }
+        }
         var globalDone = 0L
         var index = 0
         var okCount = 0
@@ -361,6 +430,7 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
         for (peer in targets) {
             for (item in items) {
                 index++
+                val flatIdx = index - 1
                 val sender = LanSender()
                 currentSender = sender
                 val itemStartGlobal = globalDone
@@ -369,8 +439,15 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.Main) {
                     transfer = TransferState(item.displayName, index, total, 0L, item.sizeBytes, true,
                         itemStartGlobal, globalTotal.coerceAtLeast(1L))
+                    if (showSession) session?.let { s ->
+                        val list = s.items.toMutableList()
+                        if (flatIdx in list.indices) list[flatIdx] = list[flatIdx].copy(status = "Mengirim")
+                        session = s.copy(items = list, bytesDone = itemStartGlobal)
+                    }
                 }
-                val result = sender.send(ctx, deviceId, deviceName, peer, item) { sent, totalBytes ->
+                val result = sender.send(ctx, deviceId, deviceName, peer, item,
+                    batchId, flatIdx, total, globalTotal.coerceAtLeast(1L)
+                ) { sent, totalBytes ->
                     val now = System.currentTimeMillis()
                     val dt = ((now - lastTick) / 1000.0).coerceAtLeast(0.05)
                     val globalSent = itemStartGlobal + sent
@@ -387,6 +464,12 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
                             speedBps = speed, etaMs = eta,
                             waitingConfirm = sent >= totalBytes && totalBytes > 0
                         )
+                        if (showSession) {
+                            session = session?.copy(
+                                bytesDone = globalSent, bytesTotal = globalTotal.coerceAtLeast(1L),
+                                speedBps = speed, etaMs = eta
+                            )
+                        }
                     }
                 }
                 currentSender = null
@@ -398,6 +481,21 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
                     status = if (result.ok) "Terkirim" else result.message
                 ))
                 if (result.ok) okCount++ else lastError = "${peer.name}: ${result.message}"
+                withContext(Dispatchers.Main) {
+                    if (showSession) session?.let { s ->
+                        val list = s.items.toMutableList()
+                        if (flatIdx in list.indices) {
+                            list[flatIdx] = list[flatIdx].copy(status = if (result.ok) "Terkirim" else "Gagal")
+                        }
+                        session = s.copy(items = list, bytesDone = if (result.ok) globalDone else itemStartGlobal,
+                            done = index == total, failed = okCount < total,
+                            message = if (index == total) {
+                                if (okCount == total) "$okCount berkas terkirim"
+                                else if (okCount > 0) "$okCount terkirim, ${total - okCount} gagal"
+                                else "Gagal mengirim — $lastError"
+                            } else null)
+                    }
+                }
             }
         }
         val summary = if (okCount == total) "Berhasil mengirim $okCount item"

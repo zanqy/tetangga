@@ -103,7 +103,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleShareIntent(intent: Intent) {
-        if (intent.action != Intent.ACTION_SEND) return
+        val action = intent.action
+        if (action == Intent.ACTION_SEND_MULTIPLE) {
+            val uris: List<Uri> = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            } else {
+                @Suppress("DEPRECATION")
+                (intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)).orEmpty()
+            }
+            if (uris.isNotEmpty()) {
+                val label = resolveDisplayName(this, uris.first())
+                vm.prepareShare(PendingShare(uris = uris, label = if (uris.size > 1) "$label +${uris.size - 1}" else label))
+            }
+            intent.action = null
+            return
+        }
+        if (action != Intent.ACTION_SEND) return
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)
         val uri = if (Build.VERSION.SDK_INT >= 33) {
             intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
@@ -203,6 +218,11 @@ fun TetanggaApp(vm: TetanggaViewModel) {
             snackbarHostState.showSnackbar(it)
             vm.dismissSnackbar()
         }
+    }
+
+    if (vm.sessionVisible && vm.session != null) {
+        TransferSessionScreen(vm)
+        return
     }
 
     Scaffold(
@@ -305,34 +325,7 @@ fun TetanggaApp(vm: TetanggaViewModel) {
     }
 
     // Permintaan masuk (muncul di tab mana pun)
-    vm.incoming?.let { req ->
-        AlertDialog(
-            onDismissRequest = { },
-            icon = { Icon(Icons.Filled.Refresh, contentDescription = null, tint = Palette.Primary) },
-            title = { Text("Kiriman dari ${req.fromName}") },
-            text = {
-                Column {
-                    Text("${req.fileName}", fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        if (req.kind == "text") "Pesan teks · ${formatBytes(req.sizeBytes)}"
-                        else "${req.mime} · ${formatBytes(req.sizeBytes)}",
-                        fontSize = 13.sp, color = Palette.Muted
-                    )
-                    if (req.kind == "text") {
-                        Spacer(Modifier.height(8.dp))
-                        Text(req.text ?: "", maxLines = 6, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = { vm.decideIncoming(true) }) { Text("Terima") }
-            },
-            dismissButton = {
-                TextButton(onClick = { vm.decideIncoming(false) }) { Text("Tolak") }
-            }
-        )
-    }
+    IncomingRequestDialog(vm)
 
     // Progres transfer keluar / penerimaan (overlay bawah, tidak menutup status)
     Box(Modifier.fillMaxSize()) {
@@ -525,6 +518,41 @@ private fun ChooserDialog(
             }
         }
     )
+}
+
+@Composable
+fun IncomingRequestDialog(vm: TetanggaViewModel) {
+    vm.incoming?.let { req ->
+        AlertDialog(
+            onDismissRequest = { },
+            icon = { Icon(Icons.Filled.Refresh, contentDescription = null, tint = Palette.Primary) },
+            title = { Text("Kiriman dari ${req.fromName}") },
+            text = {
+                Column {
+                    Text("${req.fileName}", fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (req.batchTotal > 1) {
+                        Text("Berkas ${req.batchIndex + 1} dari ${req.batchTotal}", fontSize = 12.sp, color = Palette.Muted)
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (req.kind == "text") "Pesan teks · ${formatBytes(req.sizeBytes)}"
+                        else "${req.mime} · ${formatBytes(req.sizeBytes)}",
+                        fontSize = 13.sp, color = Palette.Muted
+                    )
+                    if (req.kind == "text") {
+                        Spacer(Modifier.height(8.dp))
+                        Text(req.text ?: "", maxLines = 6, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { vm.decideIncoming(true) }) { Text("Terima") }
+            },
+            dismissButton = {
+                TextButton(onClick = { vm.decideIncoming(false) }) { Text("Tolak") }
+            }
+        )
+    }
 }
 
 fun openReceivedFile(context: Context, uriString: String) {

@@ -69,7 +69,11 @@ class LanServer(
     private val context: Context,
     private val onRequest: (IncomingRequest, (Boolean) -> Unit) -> Unit,
     private val isAutoAccept: (String) -> Boolean,
-    private val onResult: (HistoryEntry) -> Unit
+    private val onResult: (HistoryEntry) -> Unit,
+    private val onTransferProgress: (
+        batchId: String, fromName: String, batchIndex: Int, kind: String, name: String, itemSize: Long,
+        received: Long, batchTotal: Int, batchBytes: Long
+    ) -> Unit = { _, _, _, _, _, _, _, _, _ -> }
 ) {
     private val serverSocket = ServerSocket().apply {
         reuseAddress = true
@@ -127,6 +131,10 @@ class LanServer(
             val size = headers["x-tetangga-file-size"]?.toLongOrNull() ?: -1L
             ctxFrom = fromName; ctxName = fileName; ctxKind = kind; ctxSize = size
             val transferToken = headers["x-tetangga-token"] ?: ""
+            val batchId = headers["x-tetangga-batch-id"]?.takeIf { it.isNotBlank() } ?: transferToken
+            val batchIndex = headers["x-tetangga-batch-index"]?.toIntOrNull() ?: 0
+            val batchTotal = headers["x-tetangga-batch-total"]?.toIntOrNull() ?: 1
+            val batchBytes = headers["x-tetangga-batch-bytes"]?.toLongOrNull() ?: size
             val progressPort = headers["x-tetangga-progress-port"]?.toIntOrNull() ?: 0
             val progressTarget = if (progressPort > 0 && transferToken.isNotEmpty()) {
                 try { InetSocketAddress(sock.inetAddress, progressPort) } catch (_: Exception) { null }
@@ -142,16 +150,29 @@ class LanServer(
                 val msg = "TETANGGA_PROGRESS|$transferToken|$bytes".toByteArray(StandardCharsets.UTF_8)
                 runCatching { sockP.send(DatagramPacket(msg, msg.size, target)) }
             }
+            var lastUiProgressAt = 0L
             fun <T : InputStream> tracked(src: T): InputStream = object : java.io.FilterInputStream(src) {
                 var total = 0L
                 override fun read(b: ByteArray, off: Int, len: Int): Int {
                     val n = super.read(b, off, len)
-                    if (n > 0) { total += n; reportProgress(total) }
+                    if (n > 0) {
+                        total += n
+                        reportProgress(total)
+                        val now = System.currentTimeMillis()
+                        if (now - lastUiProgressAt > 120L) {
+                            lastUiProgressAt = now
+                            onTransferProgress(batchId, fromName, batchIndex, kind, fileName, size, total, batchTotal, batchBytes)
+                        }
+                    }
                     return n
                 }
                 override fun read(): Int {
                     val n = super.read()
-                    if (n >= 0) { total += 1; reportProgress(total) }
+                    if (n >= 0) {
+                        total += 1
+                        reportProgress(total)
+                        onTransferProgress(batchId, fromName, batchIndex, kind, fileName, size, total, batchTotal, batchBytes)
+                    }
                     return n
                 }
             }
@@ -181,7 +202,11 @@ class LanServer(
                 fileName = fileName,
                 mime = mime,
                 sizeBytes = size,
-                text = null
+                text = null,
+                batchId = batchId,
+                batchIndex = batchIndex,
+                batchTotal = batchTotal,
+                batchBytes = batchBytes
             )
             val approved = if (isAutoAccept(fromId)) {
                 true
@@ -218,6 +243,7 @@ class LanServer(
                 val bytes = readFully(tracked(input), minOf(size, MAX_TEXT_BYTES))
                 Log.d(TAG, "body terbaca ${bytes.size} byte")
                 reportProgress(bytes.size.toLong(), force = true)
+                onTransferProgress(batchId, fromName, batchIndex, kind, fileName, size, bytes.size.toLong(), batchTotal, batchBytes)
                 val text = String(bytes, StandardCharsets.UTF_8)
                 sendResponse(output, 200, "OK")
                 Log.d(TAG, "respons 200 terkirim")
@@ -229,6 +255,7 @@ class LanServer(
                 val saved = saveToDownloads(context, fileName, mime) { out -> copyExact(tracked(input), out, size) }
                 if (saved != null) {
                     reportProgress(size, force = true)
+                    onTransferProgress(batchId, fromName, batchIndex, kind, fileName, size, size, batchTotal, batchBytes)
                     sendResponse(output, 200, "OK")
                     onResult(HistoryEntry(
                         direction = "Masuk", peerName = fromName, peerId = null, label = fileName,
@@ -277,6 +304,10 @@ class LanSender {
         selfName: String,
         peer: Peer,
         item: SendItem,
+        batchId: String,
+        batchIndex: Int,
+        batchTotal: Int,
+        batchBytes: Long,
         onProgress: (Long, Long) -> Unit
     ): SendResult {
         cancelled = false
@@ -316,6 +347,10 @@ class LanSender {
             conn.setRequestProperty("X-Tetangga-Name", enc(selfName))
             conn.setRequestProperty("X-Tetangga-Token", token)
             conn.setRequestProperty("X-Tetangga-Progress-Port", progressPort.toString())
+            conn.setRequestProperty("X-Tetangga-Batch-Id", batchId)
+            conn.setRequestProperty("X-Tetangga-Batch-Index", batchIndex.toString())
+            conn.setRequestProperty("X-Tetangga-Batch-Total", batchTotal.toString())
+            conn.setRequestProperty("X-Tetangga-Batch-Bytes", batchBytes.toString())
             conn.setRequestProperty("X-Tetangga-Kind", item.kind)
             conn.setRequestProperty("X-Tetangga-File-Name", enc(item.displayName))
             conn.setRequestProperty("X-Tetangga-Mime", enc(item.mime))

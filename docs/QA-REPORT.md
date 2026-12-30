@@ -23,6 +23,12 @@
 2. **Penolakan kiriman memutuskan koneksi (TCP RST) sehingga pengirim tidak menerima 403** — body belum dikuras sebelum socket ditutup. Diperbaiki: `drain(input, size)` sebelum `sendResponse(403/408)`. Terbukti dengan `HTTP 403 Ditolak penerima`.
 3. **Logcat bersih** — tidak ada `FATAL EXCEPTION` di PID aplikasi sepanjang alur di atas.
 
+## Catatan v1.6 (halaman sesi transfer penuh + animasi)
+- Halaman khusus **TransferSessionScreen** untuk pengirim & penerima (bukan snackbar/overlay kecil): judul "Mengirim ke…/Menerima dari…" (berubah "Terkirim/Diterima" saat selesai), cincin progres animasi (`animateFloatAsState`), denyut ikon (`rememberInfiniteTransition`), persentase besar, "n dari m berkas", kecepatan + sisa waktu, daftar berkas per-item (menunggu / mengirim / terkirim / gagal), cancel/tutup, animasi centang spring saat selesai.
+- Protokol batch: header baru `X-Tetangga-Batch-Id/-Index/-Total/-Bytes`; penerima menampilkan batch yang sama (Berkas 2 dari 3, dst) dan dialog persetujuan tetap muncul di atas halaman sesi (diekstrak ke `IncomingRequestDialog`). Chat teks tidak memunculkan halaman sesi (hanya transfer file).
+- `ACTION_SEND_MULTIPLE` ditambahkan agar lintas-aplikasi bisa mengirim banyak file sekaligus.
+- Bukti uji GM01 (penerima, batch 3 file dari laptop): layar "Menerima dari Laptop Uji · 1 dari 3 berkas · 14.9 KB / 231.0 KB · 6%" lalu selesai "3 dari 3 berkas · 231.0 KB / 231.0 KB · Selesai · 3 berkas diterima" dengan ketiga baris berstatus diterima. Dialog "Berkas 2 dari 3" dan "Berkas 3 dari 3" muncul di atas halaman sesi dan bisa diterima.
+
 ## Catatan v1.5 (tema Frosted Glass)
 - Seluruh app di-reskin mengikuti preview `tetangga-ui-03`: latar gradasi `#1B3B6F → #6A4C93 → #E07A5F`, kartu kaca translusen `#29FFFFFF` + border putih 28%, teks putih, aksen putih dengan teks navy, dialog dark-glass `#F21E2A44`, nav bar translusen, status bar navy senada.
 - Perbaikan teks hitam bawaan (LocalContentColor) lewat `Scaffold(contentColor = OnSurface)` + `CompositionLocalProvider`; judul top bar kini mengikuti tab (Perangkat/Ruangan/Berkas/Transfer/Pengaturan); bintang "terima otomatis" non-aktif dibuat redup 40% agar beda jelas dari yang aktif (amber).
