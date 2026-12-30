@@ -126,11 +126,11 @@ fun DevicesTab(
                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Mode Kilat", fontWeight = FontWeight.Bold, fontSize = 15.sp,
+                            Text("Mode Mandiri", fontWeight = FontWeight.Bold, fontSize = 15.sp,
                                 color = if (f.active) Palette.Success else Palette.OnSurface)
                             Text(
                                 if (f.active) "${f.mode ?: "Hotspot"} · ${f.band ?: "Wi-Fi"}"
-                                else "Hotspot / Wi-Fi Direct langsung (5 GHz bila didukung)",
+                                else "Hotspot / Wi-Fi Direct langsung — tanpa Wi-Fi ketiga & tanpa internet",
                                 fontSize = 12.sp, color = Palette.Muted
                             )
                         }
@@ -148,7 +148,7 @@ fun DevicesTab(
                         val info = "SSID: ${f.ssid ?: "-"}\nSandi: ${f.password ?: "(tanpa sandi)"}"
                         Text(info, fontSize = 13.sp, color = Palette.OnSurface)
                         Spacer(Modifier.height(4.dp))
-                        Text("Sambungkan perangkat lain ke Wi-Fi ini, lalu kirim file seperti biasa. IP: ${f.ownerIp ?: "-"}",
+                        Text("Perangkat lain bisa menemukan otomatis lewat Bluetooth lalu tekan Gabung, atau sambung manual ke Wi-Fi ini. IP: ${f.ownerIp ?: "-"}",
                             fontSize = 12.sp, color = Palette.Muted)
                         Spacer(Modifier.height(6.dp))
                         TextButton(onClick = {
@@ -159,6 +159,35 @@ fun DevicesTab(
                     } else if (f.message != null && f.message != "Menyalakan Mode Kilat…") {
                         Spacer(Modifier.height(6.dp))
                         Text(f.message, fontSize = 12.sp, color = Palette.Error)
+                    }
+                }
+            }
+        }
+
+        item {
+            if (!vm.flashState.active) {
+                Card(colors = CardDefaults.cardColors(containerColor = Palette.Surface)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Gabung ke perangkat mandiri", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                Text("Cari HP lain yang menyalakan Mode Mandiri lewat Bluetooth.",
+                                    fontSize = 12.sp, color = Palette.Muted)
+                            }
+                            FilledTonalButton(onClick = { vm.scanDirect() }) {
+                                Text("Cari", maxLines = 1)
+                            }
+                        }
+                        vm.directPeers.forEach { peer ->
+                            HorizontalDivider(color = Palette.Divider)
+                            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(peer.deviceName ?: peer.ssid, fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                                    Text("${peer.band} · ${peer.ssid}", fontSize = 11.sp, color = Palette.Muted)
+                                }
+                                Button(onClick = { vm.joinDirect(peer) }) { Text("Gabung", fontSize = 12.sp) }
+                            }
+                        }
                     }
                 }
             }

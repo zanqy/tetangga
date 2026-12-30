@@ -25,6 +25,7 @@ data class FlashState(
     val band: String? = null,
     val ownerIp: String? = null,
     val mode: String? = null,
+    val bssid: String? = null,
     val message: String? = null
 )
 
@@ -68,10 +69,15 @@ class FlashModeManager(private val context: Context) {
         if (state.active || !starting.compareAndSet(false, true)) return
         acquirePerfLocks()
         val ctx = context.applicationContext
-        tryP2p(onState, use5G = true) { ok ->
-            if (!ok) tryP2p(onState, use5G = false) { ok2 ->
-                if (!ok2) tryLocalHotspot(onState)
+        if (Build.VERSION.SDK_INT >= 29) {
+            tryP2p(onState, use5G = true) { ok ->
+                if (!ok) tryP2p(onState, use5G = false) { ok2 ->
+                    if (!ok2) tryLocalHotspot(onState)
+                }
             }
+        } else {
+            // WifiP2pConfig.Builder baru ada di API 29; Android 7–9 langsung ke LocalOnlyHotspot
+            tryLocalHotspot(onState)
         }
     }
 
@@ -141,6 +147,7 @@ class FlashModeManager(private val context: Context) {
                         password = group.passphrase,
                         band = band,
                         ownerIp = ownerIp,
+                        bssid = runCatching { wifi?.connectionInfo?.bssid }.getOrNull(),
                         mode = "Wi-Fi Direct"
                     )
                     starting.set(false)
@@ -171,7 +178,8 @@ class FlashModeManager(private val context: Context) {
                     val band = "Hotspot lokal"
                     state = FlashState(
                         active = true, ssid = ssid, password = pwd, band = band,
-                        ownerIp = getHotspotIp(), mode = "Hotspot lokal"
+                        ownerIp = getHotspotIp(), mode = "Hotspot lokal",
+                        bssid = runCatching { wifi?.connectionInfo?.bssid }.getOrNull()
                     )
                     starting.set(false)
                     onState(state)

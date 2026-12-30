@@ -16,7 +16,7 @@ Bagikan file, foto, dan teks antar perangkat Android yang terhubung ke **Wi-Fi y
 - **v1.3**: progres akurat berbasis ACK byte dari penerima (UDP `TETANGGA_PROGRESS|<token>|<received>`) + agregat global, kecepatan & estimasi sisa waktu; tab **Transfer** (status aktif & riwayat); notifikasi selesai/gagal; pemutar **foto, video & musik** langsung di aplikasi (Media3 ExoPlayer).
 - Multi-file, multi-penerima, progres + batal, Android Share Sheet, riwayat persisten, nama perangkat bisa diubah, persetujuan masuk + terima otomatis opsional.
 
-- **Mode Kilat**: Wi-Fi Direct group (5 GHz diminta via `setGroupOperatingBand`, fallback 2,4 GHz) → `LocalOnlyHotspot`, SSID+sandi+IP ditampilkan, `WifiLock`/`WakeLock`, socket 1 MB + `TCP_NODELAY`, timeout baca 600 dtk, cleanup `IS_PENDING` bila gagal.
+- **Mode Mandiri** (v1.4): Wi-Fi Direct group (5 GHz diminta via `setGroupOperatingBand`, fallback 2,4 GHz) → `LocalOnlyHotspot`, tanpa Wi-Fi ketiga/internet; SSID+sandi+IP ditampilkan & diiklankan lewat BLE GATT (`0000f101-...`) agar perangkat lain menemukannya lewat tombol Cari/Gabung; `WifiLock`/`WakeLock`, socket 1 MB + `TCP_NODELAY`, timeout baca 600 dtk, cleanup `IS_PENDING` bila gagal. Auto-join ke AP tersembunyi belum stabil di semua OEM; sambung manual via SSID+sandi tetap tersedia.
 
 ## Batasan (disengaja, jujur)
 - Hanya satu Wi-Fi / subnet yang sama; tidak menembus guest network / AP isolation dan tidak lewat 4G/VPN.

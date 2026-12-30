@@ -51,6 +51,10 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var flash: FlashModeManager? = null
         private set
+    var directLink: DirectLinkManager? = null
+        private set
+    var directPeers = mutableStateListOf<DirectPeer>()
+        private set
     var snackbar by mutableStateOf<String?>(null)
         private set
     var pendingShare by mutableStateOf<PendingShare?>(null)
@@ -81,6 +85,7 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
     fun start() {
         if (server != null) return
         flash = FlashModeManager(getApplication())
+        directLink = DirectLinkManager(getApplication())
         refreshWifi()
         server = LanServer(
             context = getApplication(),
@@ -167,7 +172,11 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
                     refreshWifi()
                     discovery?.useInterface(if (st.active) getLocalIpv4() else null)
                     discovery?.announceNow()
-                    snackbar = st.message ?: if (st.active) "Mode Kilat aktif (${st.band ?: "Wi-Fi langsung"})" else null
+                    if (st.active && st.ssid != null) {
+                        directLink?.advertise(st.ssid, st.password ?: "", st.ownerIp ?: getLocalIpString(getApplication()) ?: "",
+                            deviceName, st.band ?: "Langsung", st.bssid)
+                    } else if (!st.active) directLink?.stop()
+                    snackbar = st.message ?: if (st.active) "Mode Mandiri aktif (${st.band ?: "Wi-Fi langsung"})" else null
                 }
             }
         }
@@ -181,7 +190,35 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
                 refreshWifi()
                 discovery?.useInterface(null)
                 discovery?.announceNow()
-                snackbar = "Mode Kilat dimatikan"
+                directLink?.stop()
+                snackbar = "Mode Mandiri dimatikan"
+            }
+        }
+    }
+
+    fun scanDirect() {
+        val link = directLink ?: return
+        if (!link.hasBlePermissions()) {
+            snackbar = "Izinkan Bluetooth/Lokasi untuk menemukan perangkat mandiri"
+            return
+        }
+        directPeers.clear()
+        link.scan { peer ->
+            viewModelScope.launch(Dispatchers.Main) {
+                if (directPeers.none { it.address == peer.address }) directPeers.add(peer)
+            }
+        }
+    }
+
+    fun joinDirect(peer: DirectPeer) {
+        directLink?.joinDirect(peer) { ok, msg ->
+            viewModelScope.launch(Dispatchers.Main) {
+                snackbar = msg
+                if (ok) {
+                    refreshWifi()
+                    discovery?.useInterface(getLocalIpv4())
+                    discovery?.announceNow()
+                }
             }
         }
     }
@@ -451,6 +488,7 @@ class TetanggaViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         currentSender?.cancel()
         runCatching { flash?.stop({ }) }
+        runCatching { directLink?.stop() }
         server?.stop()
         discovery?.stop()
         super.onCleared()
