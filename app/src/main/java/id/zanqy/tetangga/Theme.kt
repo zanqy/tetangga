@@ -34,7 +34,7 @@ object Palette {
     val SuccessTint = Color(0x335DF0B0)
     val Warning = Color(0xFFFFD48A)
     val WarningTint = Color(0x33FFB74D)
-    val DialogSurface = Color(0xF21E2A44)     // dark glass for dialogs
+    val DialogSurface = Color(0xFF1E2A44)     // opaque dark glass for dialogs/notif (tidak tembus)
 }
 
 fun Modifier.glassCard(radius: Int = 20) = this

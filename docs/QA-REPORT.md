@@ -23,6 +23,9 @@
 2. **Penolakan kiriman memutuskan koneksi (TCP RST) sehingga pengirim tidak menerima 403** — body belum dikuras sebelum socket ditutup. Diperbaiki: `drain(input, size)` sebelum `sendResponse(403/408)`. Terbukti dengan `HTTP 403 Ditolak penerima`.
 3. **Logcat bersih** — tidak ada `FATAL EXCEPTION` di PID aplikasi sepanjang alur di atas.
 
+## Catatan v1.7 (notifikasi/dialog tidak lagi tembus)
+- Keluhan: tema transparan membuat notif saling ketimbun. Perbaikan: `DialogSurface` jadi opak `#FF1E2A44` (dialog & AlertDialog tidak tembus), Snackbar kustom opak + padding kanan 96dp saat FAB tampil (tidak ketiban FAB), overlay progres bawah memakai `DialogSurface` opak. Terverifikasi screenshot GM01: snackbar "Mode Mandiri aktif (2,4 GHz)" solid, terpisah dari FAB.
+
 ## Catatan v1.6 (halaman sesi transfer penuh + animasi)
 - Halaman khusus **TransferSessionScreen** untuk pengirim & penerima (bukan snackbar/overlay kecil): judul "Mengirim ke…/Menerima dari…" (berubah "Terkirim/Diterima" saat selesai), cincin progres animasi (`animateFloatAsState`), denyut ikon (`rememberInfiniteTransition`), persentase besar, "n dari m berkas", kecepatan + sisa waktu, daftar berkas per-item (menunggu / mengirim / terkirim / gagal), cancel/tutup, animasi centang spring saat selesai.
 - Protokol batch: header baru `X-Tetangga-Batch-Id/-Index/-Total/-Bytes`; penerima menampilkan batch yang sama (Berkas 2 dari 3, dst) dan dialog persetujuan tetap muncul di atas halaman sesi (diekstrak ke `IncomingRequestDialog`). Chat teks tidak memunculkan halaman sesi (hanya transfer file).

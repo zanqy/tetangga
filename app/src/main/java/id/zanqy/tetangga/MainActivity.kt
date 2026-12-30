@@ -228,7 +228,19 @@ fun TetanggaApp(vm: TetanggaViewModel) {
     Scaffold(
         containerColor = androidx.compose.ui.graphics.Color.Transparent,
         contentColor = Palette.OnSurface,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.padding(end = if (tab == 0) 96.dp else 0.dp)
+            ) { data ->
+                androidx.compose.material3.Snackbar(
+                    snackbarData = data,
+                    containerColor = Palette.DialogSurface,
+                    contentColor = androidx.compose.ui.graphics.Color.White,
+                    shape = RoundedCornerShape(16.dp)
+                )
+            }
+        },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -332,7 +344,7 @@ fun TetanggaApp(vm: TetanggaViewModel) {
         AnimatedVisibility(visible = vm.transfer != null || vm.receivingLabel != null) {
             Card(
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp),
-                colors = CardDefaults.cardColors(containerColor = Palette.Surface),
+                colors = CardDefaults.cardColors(containerColor = Palette.DialogSurface),
                 elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
             ) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
